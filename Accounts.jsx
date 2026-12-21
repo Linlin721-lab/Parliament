@@ -103,6 +103,12 @@ const providers = {
     ["minimal", "low", "medium", "high"],
     "需要 Gemini Developer API 文本生成模型（LLM）的 Key。请勿填写 TTS 语音模型。API 项目独立计费，无法直接使用 Google AI Pro 订阅。",
   ],
+  custom: [
+    "自定义 API",
+    "手填模型 ID 或保存后选择",
+    [],
+    "选择兼容协议，填写服务地址。保存与刷新模型不会生成内容。",
+  ],
   deepseek: [
     "DeepSeek",
     "deepseek-flash",
@@ -110,6 +116,135 @@ const providers = {
     "使用 DeepSeek 开放平台 API Key。检测仅读取可用模型，实际生成按平台价格计费。",
   ],
 };
+const protocols = {
+  chat: ["OpenAI · Chat Completions", "bearer", "/chat/completions"],
+  responses: ["OpenAI · Responses", "bearer", "/responses"],
+  anthropic: ["Anthropic · Messages", "x-api-key", "/messages"],
+  gemini: ["Gemini · GenerateContent", "x-goog-api-key", "/models/"],
+};
+const presets = [
+  ["Kimi 中国", "https://api.moonshot.cn/v1"],
+  ["MiniMax 中国", "https://api.minimax.cn/v1"],
+  ["Ollama", "http://127.0.0.1:11434/v1"],
+  ["LM Studio", "http://127.0.0.1:1234/v1"],
+];
+function CustomSettings({ draft, change, changed }) {
+  const { baseUrl = "", protocol, authType, stream } = draft;
+  const cleaned = baseUrl.trim().replace(/\/+$/, "");
+  const path =
+    protocol === "gemini"
+      ? "/models/" +
+        (draft.model || "{model}") +
+        (stream ? ":streamGenerateContent?alt=sse" : ":generateContent")
+      : protocols[protocol][2];
+  return (
+    <div
+      style={{
+        ...grid,
+        padding: 14,
+        border: "1px solid var(--line)",
+        borderRadius: 10,
+      }}
+    >
+      <div className="row" style={{ flexWrap: "wrap" }}>
+        <small className="muted">快速填入</small>
+        {presets.map(([name, url]) => (
+          <button
+            key={name}
+            type="button"
+            style={{
+              fontSize: 12,
+              background: baseUrl === url ? "var(--tint)" : "var(--soft)",
+            }}
+            onClick={() =>
+              change({
+                name: draft.name || name,
+                baseUrl: url,
+                protocol: "chat",
+                authType: url.startsWith("https:") ? "bearer" : "none",
+              })
+            }
+          >
+            {name}
+          </button>
+        ))}
+      </div>
+      <div style={{ ...grid, gridTemplateColumns: "3fr 2fr" }}>
+        <label>
+          接口协议
+          <select
+            style={{ width: "100%" }}
+            value={protocol}
+            onChange={(e) =>
+              change({
+                protocol: e.target.value,
+                authType: protocols[e.target.value][1],
+              })
+            }
+          >
+            {Object.entries(protocols).map(([id, [name]]) => (
+              <option key={id} value={id}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          认证方式
+          <select
+            style={{ width: "100%" }}
+            value={authType}
+            onChange={(e) => change({ authType: e.target.value })}
+          >
+            <option value="bearer">Bearer Token</option>
+            <option value="x-api-key">x-api-key</option>
+            <option value="x-goog-api-key">x-goog-api-key</option>
+            <option value="none">无认证</option>
+          </select>
+        </label>
+      </div>
+      <label>
+        Base URL
+        <input
+          style={{ width: "100%" }}
+          required
+          type="url"
+          autoComplete="off"
+          value={baseUrl}
+          onChange={(e) => change({ baseUrl: e.target.value })}
+          placeholder={
+            protocol === "gemini"
+              ? "https://generativelanguage.googleapis.com/v1beta"
+              : "https://api.example.com/v1"
+          }
+        />
+      </label>
+      <small className="muted" style={{ overflowWrap: "anywhere" }}>
+        {cleaned && !/[?#@]/.test(cleaned)
+          ? "请求地址 · " + cleaned + path
+          : "包含版本和路径前缀，不含密钥或具体接口路径。HTTP 仅限本机。"}
+      </small>
+      <div className="row">
+        <label>
+          <input
+            type="checkbox"
+            checked={stream}
+            onChange={(e) => change({ stream: e.target.checked })}
+          />{" "}
+          流式输出
+        </label>
+        <small className="muted">
+          {stream ? "逐段显示回复" : "等待完整回复"}
+        </small>
+      </div>
+      {changed && authType !== "none" && (
+        <small style={{ color: "var(--red)" }}>
+          连接配置已变更，请重新填写密钥。
+        </small>
+      )}
+    </div>
+  );
+}
 const grid = { display: "grid", gap: 12 };
 const date = (x) =>
   new Date(x).toLocaleString("zh-CN", {
@@ -164,7 +299,27 @@ export default function Accounts({ state, call }) {
   if (draft) {
     const { provider, id, hasKey } = draft,
       subscription = ["codex", "antigravity"].includes(provider);
-    const [, model, efforts, hint] = providers[provider];
+    const [, model, , hint] = providers[provider];
+    const custom = provider === "custom";
+    const previous = state.accounts.find((a) => a.id === id);
+    const changed =
+      custom &&
+      !!previous &&
+      ["baseUrl", "protocol", "authType"].some((k) => previous[k] !== draft[k]);
+    const needsKey = !subscription && (!custom || draft.authType !== "none");
+    const retainKey = hasKey && !changed;
+    function change(delta) {
+      const reset = Object.keys(delta).some(
+        (k) =>
+          ["baseUrl", "protocol", "authType"].includes(k) &&
+          draft[k] !== delta[k],
+      );
+      set({
+        ...draft,
+        ...delta,
+        ...(reset ? { key: "", model: "", effort: "", models: [] } : {}),
+      });
+    }
     const bind = (k) => ({
       style: { width: "100%", minWidth: 0 },
       value: draft[k] ?? "",
@@ -180,7 +335,15 @@ export default function Accounts({ state, call }) {
         name: draft.name.trim(),
         model: draft.model?.trim() || "",
         effort: draft.effort || "",
-        key: subscription ? "" : draft.key?.trim(),
+        key: needsKey ? draft.key?.trim() : "",
+        ...(custom
+          ? {
+              baseUrl: draft.baseUrl.trim(),
+              protocol: draft.protocol,
+              authType: draft.authType,
+              stream: draft.stream,
+            }
+          : {}),
       };
       for (const k of ["inputPrice", "outputPrice", "cachePrice"])
         payload[k] = Number(draft[k]) || null;
@@ -208,7 +371,18 @@ export default function Accounts({ state, call }) {
               disabled={!!id}
               value={provider}
               onChange={(e) =>
-                set({ name: draft.name, provider: e.target.value })
+                set({
+                  name: draft.name,
+                  provider: e.target.value,
+                  ...(e.target.value === "custom"
+                    ? {
+                        baseUrl: "",
+                        protocol: "chat",
+                        authType: "bearer",
+                        stream: true,
+                      }
+                    : {}),
+                })
               }
             >
               {Object.entries(providers).map(([k, [label]]) => (
@@ -232,15 +406,18 @@ export default function Accounts({ state, call }) {
         <div className="muted">
           {hint} {!id && "保存后自动获取模型，稍后可编辑选择。"}
         </div>
-        {!subscription && (
+        {custom && (
+          <CustomSettings draft={draft} change={change} changed={changed} />
+        )}
+        {needsKey && (
           <label>
             API Key
             <input
               {...bind("key")}
               type="password"
               autoComplete="new-password"
-              required={!hasKey}
-              placeholder={hasKey ? "已保存，留空保留原 Key" : "粘贴密钥"}
+              required={!retainKey}
+              placeholder={retainKey ? "已保存，留空保留原 Key" : "粘贴密钥"}
             />
           </label>
         )}
@@ -248,21 +425,27 @@ export default function Accounts({ state, call }) {
           <label>
             默认模型
             <ModelField
-              account={state.accounts.find((a) => a.id === id)}
+              account={custom ? draft : previous}
               {...bind("model")}
               placeholder={model}
-              pattern="[a-zA-Z0-9_.\-]+"
+              pattern={custom ? undefined : "[a-zA-Z0-9_.\\-]+"}
             />
           </label>
           <label>
             推理强度
             <Effort
-              account={state.accounts.find((a) => a.id === id) || draft}
+              account={custom ? draft : previous || draft}
               layer={draft}
               {...bind("effort")}
             />
           </label>
         </div>
+        {custom && (
+          <small className="muted">
+            生成前需手填模型 ID
+            或从列表选择。推理强度默认不发送，仅在模型支持时指定。
+          </small>
+        )}
         <strong>
           {subscription ? "订阅等效价格" : "API 估算价格"} · 元 / 百万 Token
         </strong>
@@ -291,7 +474,8 @@ export default function Accounts({ state, call }) {
           disabled={
             busy ||
             !draft.name?.trim() ||
-            (!subscription && !hasKey && !draft.key?.trim())
+            (custom && !draft.baseUrl?.trim()) ||
+            (needsKey && !retainKey && !draft.key?.trim())
           }
         >
           {busy ? "保存中…" : "保存账号"}
@@ -392,8 +576,16 @@ export default function Accounts({ state, call }) {
             <div className="muted" style={{ overflowWrap: "anywhere" }}>
               {tuning(a, a).name || providers[a.provider][1]} ·{" "}
               {tuning(a, a).effort || "默认强度"}
-              {!subscription && (a.hasKey ? " · 已保存密钥" : " · 缺少密钥")}
+              {a.provider === "custom" && a.authType === "none"
+                ? " · 无认证"
+                : !subscription && (a.hasKey ? " · 已保存密钥" : " · 缺少密钥")}
             </div>
+            {a.provider === "custom" && (
+              <small className="muted" style={{ overflowWrap: "anywhere" }}>
+                {protocols[a.protocol]?.[0]} · {a.baseUrl} ·{" "}
+                {a.stream ? "流式" : "完整回复"}
+              </small>
+            )}
             <div className="row">
               <small className="muted grow">
                 {a.refreshing

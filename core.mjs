@@ -3,6 +3,7 @@ import { localPath, isHandoff } from "./path-text.mjs";
 import { preparePath, projectRead } from "./project-read.mjs";
 import { parseOrder } from "./orders.mjs";
 import { tuning } from "./tuning.mjs";
+import { normalizeCustom } from "./custom.mjs";
 import { DatabaseSync } from "node:sqlite";
 import { mkdirSync, realpathSync } from "node:fs";
 import path from "node:path";
@@ -1200,7 +1201,10 @@ export function createCore({
             .filter(
               (m) =>
                 typeof m.id === "string" &&
-                /^[a-zA-Z0-9_.-]{1,160}$/.test(m.id),
+                (a.provider === "custom"
+                  ? /^[^\s\x00-\x1F\x7F]{1,512}$/u
+                  : /^[a-zA-Z0-9_.-]{1,160}$/
+                ).test(m.id),
             )
             .map((m) => [
               m.id,
@@ -1299,8 +1303,9 @@ export function createCore({
       const a = get("account", id);
       assert(!a || !auth.has(id), "请先结束登录或检测");
       assert(
-        ["google", "deepseek", "codex", "antigravity"].includes(p.provider) &&
-          p.name?.trim(),
+        ["google", "deepseek", "codex", "antigravity", "custom"].includes(
+          p.provider,
+        ) && p.name?.trim(),
       );
       assert(!a || a.provider === p.provider);
       if (p.provider === "antigravity")
@@ -1308,11 +1313,32 @@ export function createCore({
           !all("account").some((v) => v.provider === p.provider && v.id !== id),
           "Antigravity 使用本机当前登录，请直接复用已有账号",
         );
+      const custom = p.provider === "custom" ? normalizeCustom(p) : null;
+      const changed =
+        custom &&
+        a &&
+        ["baseUrl", "protocol", "authType"].some((k) => custom[k] !== a[k]);
+      const key = p.key?.trim();
+      if (custom && custom.authType !== "none") {
+        assert(
+          key || (!changed && a?.secret),
+          "请提供 API Key，变更服务地址、协议或认证方式后需重新填写",
+        );
+        assert(!key || /^[!-~]+$/.test(key), "API Key 格式无效");
+      }
       if (a)
         for (const m of all("member")) if (m.account === id) stop(null, m.id);
       cancelList(id);
       const saved = put("account", {
-        ...(!p.key && a ? pick(a, "models modelsAt check checked") : {}),
+        ...custom,
+        ...(!key && a && !changed
+          ? pick(
+              a,
+              a.model === p.model
+                ? "models modelsAt check checked"
+                : "models modelsAt",
+            )
+          : {}),
         ...pick(
           p,
           "name model effort provider inputPrice outputPrice cachePrice",
@@ -1320,10 +1346,10 @@ export function createCore({
         cam: a?.cam,
         id: a?.id || uid(),
         secret:
-          p.provider === "antigravity"
+          p.provider === "antigravity" || custom?.authType === "none"
             ? undefined
-            : p.key
-              ? seal(p.key.trim())
+            : key
+              ? seal(key)
               : a?.secret,
       });
       void refresh(saved.id);
@@ -1333,6 +1359,10 @@ export function createCore({
       const a = get("account", id);
       assert(a && !auth.has(id), "正在连接");
       if (action === "login") {
+        assert(
+          a.provider === "codex" || a.provider === "antigravity",
+          "此账号不支持交互登录",
+        );
         assert(![...auth.values()].some((x) => x.login), "另一个登录仍在进行");
         assert(
           ![...running.values()].some(

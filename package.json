@@ -1,7 +1,7 @@
 {
-  "name": "parliament-desktop",
-  "productName": "Parliament",
-  "version": "0.1.12",
+  "name": "parliament-preview",
+  "productName": "Parliament Preview",
+  "version": "0.2.0",
   "private": true,
   "main": "main.mjs",
   "scripts": {
@@ -11,7 +11,7 @@
     "pack": "npm run build && electron-builder --win nsis"
   },
   "build": {
-    "appId": "local.parliament.desktop",
+    "appId": "local.parliament.preview",
     "directories": {
       "output": "release"
     },
@@ -32,7 +32,8 @@
       "reader.mjs",
       "alerts.mjs",
       "remote.mjs",
-      "icon.png"
+      "icon.png",
+      "custom.mjs"
     ],
     "win": {
       "target": "nsis",
@@ -81,5 +82,16 @@
     "unpdf": "^3.1.0"
   },
   "description": "本地多 AI 即时通讯与任务协作",
-  "author": "Parliament"
+  "author": "Parliament",
+  "overrides": {
+    "tar": "8.1.12",
+    "katex": "$katex",
+    "app-builder-lib": {
+      "semver": "7.8.6",
+      "minimatch": "11.0.20"
+    },
+    "@electron/universal": {
+      "minimatch": "11.0.20"
+    }
+  }
 }

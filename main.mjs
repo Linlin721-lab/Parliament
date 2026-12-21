@@ -20,6 +20,9 @@ import * as provider from "./providers.mjs";
 import { createCore } from "./core.mjs";
 const base = import.meta.dirname;
 const test = process.argv.includes("--parliament-test");
+const parent =
+  process.env.PARLIAMENT_STORAGE_ROOT ||
+  (fs.existsSync("D:\\") ? "D:\\" : path.dirname(process.execPath));
 const dir = test
   ? path.resolve(
       ".cache",
@@ -30,8 +33,10 @@ const dir = test
         ),
       ),
     )
-  : "D:\\ParliamentData";
-if (!/^D:/i.test(dir)) throw Error("请使用 D 盘");
+  : path.resolve(parent, "ParliamentPreviewData");
+if (!/^[A-BD-Z]:\\/i.test(dir))
+  throw Error("请设置 PARLIAMENT_STORAGE_ROOT 到非系统盘");
+const defaultFolder = path.parse(dir).root;
 if (!test) {
   fs.mkdirSync(dir, { recursive: true });
   if (fs.realpathSync.native(dir).toLowerCase() !== dir.toLowerCase())
@@ -59,7 +64,7 @@ for (const k of ["userData", "sessionData", "temp", "crashDumps", "logs"]) {
   app.setPath(k, folder);
 }
 process.env.TEMP = process.env.TMP = app.getPath("temp");
-app.setAppUserModelId("local.parliament.desktop");
+app.setAppUserModelId("local.parliament.preview");
 let win,
   core,
   tray,
@@ -88,17 +93,18 @@ function show() {
 }
 async function handle(e, action, p = {}) {
   if (e.senderFrame.url !== pathToFileURL(home).href) throw Error("来源无效");
+  if (action === "dataPath") return dir;
   if (action === "export") {
     const file = (
       await dialog.showSaveDialog(win, {
         defaultPath: path.join(
-          "D:\\",
+          defaultFolder,
           path.basename(p.name).replace(/[<>:"|?*]/g, "_"),
         ),
       })
     ).filePath;
     if (!file) return;
-    if (!/^D:\\/i.test(file)) throw Error("请选择 D 盘");
+    if (!/^[A-BD-Z]:\\/i.test(file)) throw Error("请选择非系统盘");
     fs.writeFileSync(file, Buffer.from(p.body, "base64"));
     return;
   }
@@ -114,7 +120,7 @@ async function handle(e, action, p = {}) {
     const { filePaths } = await dialog.showOpenDialog(win, {
       title: "选择文件提取正文 · 发送后本轮 AI 可读",
       properties: ["openFile"],
-      defaultPath: "D:\\",
+      defaultPath: defaultFolder,
     });
     if (!filePaths.length) return null;
     const { readSelected } = await import("./reader.mjs");
@@ -124,7 +130,7 @@ async function handle(e, action, p = {}) {
     return (
       await dialog.showOpenDialog(win, {
         properties: ["openDirectory"],
-        defaultPath: "D:\\",
+        defaultPath: defaultFolder,
       })
     ).filePaths[0];
   if (action === "copy") {
@@ -306,7 +312,7 @@ else {
         if (sound && !test) win.webContents.send("chime", kind);
       },
     });
-    tray.setToolTip("议会 Parliament");
+    tray.setToolTip("议会 · Parliament Preview");
     tray.setContextMenu(
       Menu.buildFromTemplate([
         { label: "打开议会", click: show },

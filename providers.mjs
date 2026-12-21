@@ -1,6 +1,7 @@
 import { agy } from "./agy.mjs";
 import { withCam, discover, cleanCamTemp } from "./cam.mjs";
 export { discover, cleanCamTemp };
+import { customRun, customModels, customCheck } from "./custom.mjs";
 import { spawn, execFile } from "node:child_process";
 import { createInterface } from "node:readline";
 import { promisify } from "node:util";
@@ -185,7 +186,8 @@ async function executable(env) {
 }
 
 async function launch(home, signal) {
-  if (!/^D:\\/i.test(home)) throw Error("Codex 账号目录必须位于 D 盘");
+  if (!/^[A-BD-Z]:\\/i.test(home))
+    throw Error("Codex 账号目录必须位于非系统盘");
   await mkdir(home, { recursive: true });
   if ((await realpath(home)).toLowerCase() !== path.resolve(home).toLowerCase())
     throw Error("拒绝重定向的账号目录");
@@ -408,6 +410,7 @@ function timed(opts, ms) {
   };
 }
 export async function run(opts) {
+  if (opts.account.provider === "custom") return customRun(opts);
   const args = timed(opts, 1800000);
   if (args.account.provider === "antigravity") return agy(args, "run");
   return args.account.provider === "codex"
@@ -415,6 +418,7 @@ export async function run(opts) {
     : generate(args);
 }
 export async function check(opts) {
+  if (opts.account.provider === "custom") return customCheck(opts);
   const args = timed(opts, 30000);
   try {
     if (args.account.provider === "antigravity")
@@ -457,6 +461,7 @@ export async function login(opts) {
 }
 
 export async function listModels(opts) {
+  if (opts.account.provider === "custom") return customModels(opts);
   const args = timed(opts, 30000);
   const { account, signal } = args;
   if (account.provider === "antigravity") return agy(args, "models");

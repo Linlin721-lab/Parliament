@@ -479,6 +479,10 @@ function Edit({ type, data, state, room, call, close, go, open, say }) {
   );
 }
 function Settings({ call, room, state }) {
+  const [folder, setFolder] = use("");
+  effect(() => {
+    call("dataPath").then(setFolder);
+  }, []);
   const [auto, A] = use(false),
     [remote, R] = use(null),
     [qr, Q] = use(""),
@@ -511,7 +515,7 @@ function Settings({ call, room, state }) {
         />{" "}
         登录 Windows 时启动
       </label>
-      <p>关闭或最小化窗口后继续在托盘运行。数据保存在 D:\ParliamentData。</p>
+      <p>关闭或最小化窗口后继续在托盘运行。数据保存在 {folder}。</p>
       <div className="row">
         <button onClick={() => call("backup").then(B)}>备份数据库</button>
         <button onClick={() => call("restore")}>恢复快照</button>

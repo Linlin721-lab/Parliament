@@ -2,7 +2,8 @@ import { spawn } from "node:child_process";
 import { mkdirSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { createInterface } from "node:readline";
-const exe = "D:\\Programs\\ParliamentCLI\\agy.exe";
+const exe =
+  process.env.PARLIAMENT_AGY_PATH || "D:\\Programs\\ParliamentCLI\\agy.exe";
 export const settings = {
   useG1Credits: false,
   permissions: {
@@ -41,7 +42,7 @@ export async function agy(
   const cwd = path.join(home, "empty");
   mkdirSync(cwd, { recursive: true });
   if (
-    !/^D:\\/i.test(cwd) ||
+    !/^[A-BD-Z]:\\/i.test(cwd) ||
     realpathSync.native(cwd).toLowerCase() !== cwd.toLowerCase()
   )
     throw Error("账号目录无效");
@@ -113,7 +114,7 @@ export async function agy(
     const code = await done;
     signal.throwIfAborted();
     if (code === -1)
-      throw Error("无法启动 D:\\Programs\\ParliamentCLI\\agy.exe");
+      throw Error("无法启动 Antigravity CLI，请检查 PARLIAMENT_AGY_PATH");
     if (code !== 0)
       throw Error("Antigravity 操作失败，请检查登录、订阅额度和模型");
     return op === "models" ? models : result;

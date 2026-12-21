@@ -2,7 +2,7 @@
 
 KaTeX、字体和前端库通过构建进入应用，不能仅依据生产依赖分类判断分发范围。Codex、Antigravity CLI 和外部 API 不包含在本仓库。
 
-下列为直接依赖。完整锁文件清单见 DEPENDENCIES.tsv，包含开发工具和可选平台包。许可字段来自包元数据，二进制发行前另核验和随附实际许可文本。
+下列为直接依赖。运行 node inventory.cjs 可从锁文件生成 DEPENDENCIES.tsv，包含开发工具和可选平台包。许可字段来自包元数据，二进制发行前另核验和随附实际许可文本。
 
 - diff 9.0.0 · BSD-3-Clause
 - fflate 0.8.4 · MIT

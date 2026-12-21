@@ -6,7 +6,7 @@ import { legal, inspect, inside } from "./files.mjs";
 
 const allowed = (n) =>
   legal(n) &&
-  !/^(?:\.gemini|\.config|\.azure|\.kube|\.gnupg|\.docker|\.cache|\.venv|node_modules|\.svn|\.hg|\.idea|\.vscode|\.cursor|AppData|Codex Account Manager|ParliamentData|\.gitconfig|\.npm|\.yarn|\.pypirc|\.git-credentials|.*\.(?:p12|kdbx|sqlite3?|db|jks|der|ppk)|(?:secrets?|credentials?|tokens?|passwords?|service[-_]?account)(?:\..*)?)$/i.test(
+  !/^(?:\.gemini|\.config|\.azure|\.kube|\.gnupg|\.docker|\.cache|\.venv|node_modules|\.svn|\.hg|\.idea|\.vscode|\.cursor|AppData|Codex Account Manager|Parliament(?:Preview)?Data|\.gitconfig|\.npm|\.yarn|\.pypirc|\.git-credentials|.*\.(?:p12|kdbx|sqlite3?|db|jks|der|ppk)|(?:secrets?|credentials?|tokens?|passwords?|service[-_]?account)(?:\..*)?)$/i.test(
     n,
   );
 export function checked(input, data) {

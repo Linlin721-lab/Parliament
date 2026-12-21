@@ -31,15 +31,20 @@ export function tuning(a, ...layers) {
       ? order.filter((k) => family.variants[k])
       : a?.provider === "deepseek"
         ? ["none", "low", "high", "max"]
-        : a?.provider === "google"
-          ? ["minimal", "low", "medium", "high"]
-          : ["low", "medium", "high", "xhigh"];
+        : a?.provider === "custom" && a.protocol === "anthropic"
+          ? ["low", "medium", "high", "max"]
+          : (a?.provider === "custom" && a.protocol === "gemini") ||
+              a?.provider === "google"
+            ? ["minimal", "low", "medium", "high"]
+            : ["low", "medium", "high", "xhigh"];
   const choices = layers.flatMap((x) => [
     x?.effort,
     ag && x?.model?.match(suffix)?.[1],
   ]);
   const effort =
-    choices.find((x) => x && (!ag || levels.includes(x))) ||
+    choices.find(
+      (x) => x && ((!ag && a?.provider !== "custom") || levels.includes(x)),
+    ) ||
     (ag && family && levels.length
       ? levels.includes("medium")
         ? "medium"

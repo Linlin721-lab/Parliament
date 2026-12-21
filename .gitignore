@@ -26,3 +26,5 @@ auth.json
 *.lnk
 *.dmp
 测试 项目-*/
+
+/icon.ico
