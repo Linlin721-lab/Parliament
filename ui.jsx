@@ -1,5 +1,10 @@
 import { localPath, isHandoff } from "./path-text.mjs";
-import { parseOrder, parseRootCommand } from "./orders.mjs";
+import {
+  parseOrder,
+  parseRootCommand,
+  parsePackCommand,
+  formatHarnessPrompt,
+} from "./orders.mjs";
 import { tuning } from "./tuning.mjs";
 import React, {
   useState as use,
@@ -22,6 +27,12 @@ import Files from "./Files";
 import Board from "./Board";
 import Usage from "./Usage";
 import { ContextMenu, CodeBlock, ImageModal } from "./ContextMenu";
+import {
+  QueueTray,
+  SelectionQuote,
+  MessageRail,
+  MemoryPanel,
+} from "./PlanTools";
 import "./style.css";
 const modes = [
   "点名模式",
@@ -39,7 +50,12 @@ const I = ({ n, s = 18 }) => {
 };
 function Btn({ n, t, fn, children, cls = "", s }) {
   return (
-    <button className={cls} onClick={fn} title={t} aria-label={t}>
+    <button
+      className={cls}
+      onClick={fn}
+      title={t}
+      aria-label={children ? undefined : t}
+    >
       <I n={n} s={s} />
       {children}
     </button>
@@ -417,10 +433,15 @@ function Edit({ type, data, state, room, call, close, go, open, say }) {
                 {field("skills", "技能说明", "area")}
                 {field("access", "文件权限", [
                   ["none", "禁止"],
-                  ["read", "只读"],
+                  ["read", "只读（原生查项目源码）"],
                   ["propose", "读取与审批写入"],
                   ["full", "完全权限（直接读写 / 原生工具）"],
                 ])}
+                {v.access === "read" && (
+                  <small className="wide" style={{ color: "var(--blue)" }}>
+                    只读模式：Codex 与 Antigravity 可直接检索并阅读绑定项目目录中的源码核对事实，严禁修改文件或执行写命令。
+                  </small>
+                )}
                 {v.access === "full" && (
                   <small className="wide" style={{ color: "var(--blue)" }}>
                     完全权限：API 成员可直接读写/删除群绑定目录中的文件（仍保留变更记录可撤销）；Codex
@@ -765,7 +786,8 @@ function App() {
   const time = ref(),
     latest = ref(0),
     search = ref(),
-    mentionBridge = ref(null);
+    mentionBridge = ref(null),
+    annotateBridge = ref(null);
   const showMenu = (e, items) => {
     const clean = items.filter(Boolean);
     if (!clean.length) return;
@@ -1103,6 +1125,7 @@ function App() {
       showMenu,
       onPreview: setPreviewImg,
       mentionBridge,
+      annotateBridge,
     };
   const names = {
     room: data?.id ? "会话设置" : "新建群聊",
@@ -1307,7 +1330,7 @@ function App() {
         <aside className="details">
           <i className="resize left" onPointerDown={resize("--right", -1)} />
           <div className="row tabs">
-            {["成员", "任务", "文件", "动态"].map((t) => (
+            {["成员", "记忆", "任务", "文件", "动态"].map((t) => (
               <button
                 key={t}
                 className={side === t ? "on" : ""}
@@ -1329,6 +1352,13 @@ function App() {
                   ＋ 创建 AI 成员
                 </button>
               </>
+            ) : side === "记忆" ? (
+              <MemoryPanel
+                room={room}
+                members={members}
+                call={call}
+                say={say}
+              />
             ) : side === "任务" ? (
               <>
                 <button className="outline" onClick={() => open("board")}>
@@ -1565,6 +1595,7 @@ function App() {
         image={previewImg}
         close={() => setPreviewImg(null)}
         onDownload={download}
+        onAnnotateSend={(payload) => annotateBridge.current?.(payload)}
       />
     </div>
   );
@@ -1640,6 +1671,7 @@ function Chat({
   showMenu,
   onPreview,
   mentionBridge,
+  annotateBridge,
 }) {
   const { messages, active, accounts } = state;
   const [draft, D] = use(localStorage[room.id] || ""),
@@ -1654,12 +1686,21 @@ function Chat({
     [emoji, E] = use(false),
     [extra, X] = use(),
     [showBottom, setShowBottom] = use(false),
-    [dismissedLog, setDismissedLog] = use("");
+    [dismissedLog, setDismissedLog] = use(""),
+    [followQueue, setFollowQueue] = use([]),
+    [queuePaused, setQueuePaused] = use(false),
+    [autoQueue, setAutoQueue] = use(true),
+    [selPop, setSelPop] = use(null),
+    [flashId, setFlashId] = use(""),
+    [savedPlan, setSavedPlan] = use(null);
   const input = ref(),
     scroll = ref(),
     picker = ref(),
-    atBottom = ref(true);
+    atBottom = ref(true),
+    wasBusy = ref(false),
+    sendingQueue = ref(false);
   const invoke = (action, p) => call(action, { roomId: room.id, ...p });
+  const roomBusy = active.some((x) => x.roomId === room.id);
   const drafts = active.filter(
     (x) =>
       x.roomId === room.id &&
@@ -1749,6 +1790,65 @@ function Chat({
     insert(prefix + token, pos);
   };
   if (mentionBridge) mentionBridge.current = mentionMember;
+  if (annotateBridge)
+    annotateBridge.current = ({ name, body, notesText }) => {
+      A((old) => [...old, { name, body }]);
+      const next = (draft ? draft.trimEnd() + "\n\n" : "") + notesText;
+      set(next);
+      requestAnimationFrame(() => input.current?.focus());
+      say("已将标注图片和备注加入输入框");
+    };
+  const quoteSelection = (selectedText) => {
+    const quoted =
+      selectedText
+        .split(/\r?\n/)
+        .map((line) => "> " + line)
+        .join("\n") + "\n\n";
+    set((draft ? draft.trimEnd() + "\n\n" : "") + quoted);
+    setSelPop(null);
+    window.getSelection?.()?.removeAllRanges();
+    requestAnimationFrame(() => input.current?.focus());
+  };
+  const jumpToMessage = (id) => {
+    const el = scroll.current?.querySelector(`[data-msg-id="${id}"]`);
+    if (!el) return;
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    setFlashId(id);
+    setTimeout(() => setFlashId((cur) => (cur === id ? "" : cur)), 1400);
+  };
+  const copyHarnessPrompt = (text) => {
+    const formatted = formatHarnessPrompt({ text, room });
+    call("copy", { text: formatted }).then(() =>
+      say("已复制为 Harness 提示词，可直接粘贴给 Antigravity / Codex / DSH"),
+    );
+  };
+  const savePlanFile = async (text) => {
+    try {
+      const res = await invoke("savePlan", { text, title: room.name });
+      setSavedPlan(res);
+      say("方案已保存至 " + res.relative);
+    } catch {}
+  };
+  const packNow = async (memberId = "") => {
+    try {
+      await invoke("packPlan", { memberId, focus: "" });
+      say("已发起终版方案收敛");
+    } catch {}
+  };
+  const rewindMsg = async (v) => {
+    if (
+      !confirm(
+        "确定回退到此消息？该消息及之后的讨论记录将被移除并重置本群持久会话，原指令将退回输入框重新编辑。",
+      )
+    )
+      return;
+    try {
+      const res = await invoke("rewind", { id: v.id, removeAfter: true });
+      if (res?.text) set(pretty(res.text));
+      requestAnimationFrame(() => input.current?.focus());
+      say(`已回退并清理 ${res?.removedCount || 1} 条消息`);
+    } catch {}
+  };
   const update = (el) => {
     set(el.value);
     const m = el.value.slice(0, el.selectionStart).match(/@([^\s@]*)$/);
@@ -1764,8 +1864,9 @@ function Chat({
         .some((t) => ["@所有人", "@" + p.handle, "@" + p.name].includes(t)),
   );
   const rootCmd = parseRootCommand(draft);
+  const packCmd = rootCmd ? null : parsePackCommand(draft);
   const order =
-    room.mode === "静默模式" || rootCmd ? null : parseOrder(draft);
+    room.mode === "静默模式" || rootCmd || packCmd ? null : parseOrder(draft);
   const [plain, plainSet] = use(""),
     [info, infoSet] = use(null);
   const [remember, setRemember] = use(true);
@@ -1805,41 +1906,74 @@ function Chat({
     };
   }, [sharePath]);
   const sending = ref(false);
-  const send = async () => {
+  const formatMentions = (raw) =>
+    raw.replace(/@([a-zA-Z0-9_-]+|所有人)(?=\s|$)/g, (s, h, idx) => {
+      if (idx && /[a-zA-Z0-9._%+-]/.test(raw[idx - 1])) return s;
+      const p = group.find((p) => p.handle === h);
+      return p || h === "所有人"
+        ? (idx && !/\s/.test(raw[idx - 1]) ? " " : "") +
+            "@[" +
+            (p?.id || "all") +
+            "]"
+        : s;
+    });
+  const dispatchItem = async (payload) => {
+    const text = formatMentions(payload.text || "");
+    await invoke("send", {
+      text,
+      reply: payload.replyId,
+      attachments: payload.files || [],
+      sharePath: payload.sharePath || "",
+      bindRoot: !!payload.bindRoot,
+      remember: !!payload.remember,
+      skipMemo: !!payload.skipMemo,
+      overrides: payload.overrides || {},
+    });
+  };
+  const send = async (opts = {}) => {
     if (reading) return say("请等待文件解析完成");
     if (sharedSize > 40000) return say("本次正文合计超过 4 万字，请分开发送");
     if (sending.current || (!draft.trim() && !files.length)) return;
-    const text = draft.replace(
-      /@([a-zA-Z0-9_-]+|所有人)(?=\s|$)/g,
-      (s, h, idx) => {
-        if (idx && /[a-zA-Z0-9._%+-]/.test(draft[idx - 1])) return s;
-        const p = group.find((p) => p.handle === h);
-        return p || h === "所有人"
-          ? (idx && !/\s/.test(draft[idx - 1]) ? " " : "") +
-              "@[" +
-              (p?.id || "all") +
-              "]"
-          : s;
-      },
-    );
+    const payload = {
+      id: Date.now() + "-" + Math.random().toString(36).slice(2, 6),
+      text: draft,
+      replyId: reply?.id,
+      files,
+      sharePath,
+      bindRoot: !!sharePath && !!info?.folder && bindOnSend && !alreadyBound,
+      remember: !!canRemember && remember,
+      skipMemo: (!!candidate && !sharePath) || (!!canRemember && !remember),
+      overrides: Object.fromEntries(
+        tagged.map((p) => [p.id, overrides[p.id]]).filter((e) => e[1]),
+      ),
+    };
+    if (
+      roomBusy &&
+      autoQueue &&
+      !opts.forceNow &&
+      !rootCmd &&
+      !packCmd &&
+      !order &&
+      !sharePath
+    ) {
+      setFollowQueue((old) => [...old, payload]);
+      set("");
+      U(null);
+      A([]);
+      Y(null);
+      E(false);
+      override({});
+      say("已排入追问队列，本轮结束后自动发送（Ctrl+Enter 可立即插队）");
+      return;
+    }
     sending.current = true;
     try {
-      await invoke("send", {
-        text,
-        reply: reply?.id,
-        attachments: files,
-        sharePath,
-        bindRoot: !!sharePath && !!info?.folder && bindOnSend && !alreadyBound,
-        remember: !!canRemember && remember,
-        skipMemo: (!!candidate && !sharePath) || (!!canRemember && !remember),
-        overrides: Object.fromEntries(
-          tagged.map((p) => [p.id, overrides[p.id]]).filter((e) => e[1]),
-        ),
-      });
+      await dispatchItem(payload);
       override({});
       plainSet("");
       setRemember(true);
       setBindOnSend(false);
+      setQueuePaused(false);
     } catch {
       return;
     } finally {
@@ -1854,6 +1988,85 @@ function Chat({
     F("");
     atBottom.current = true;
     input.current.focus();
+  };
+  effect(() => {
+    const prevBusy = wasBusy.current;
+    wasBusy.current = roomBusy;
+    if (prevBusy && !roomBusy && followQueue.length && !sendingQueue.current) {
+      const latestLog = state.logs[0];
+      const recentFail =
+        latestLog &&
+        Date.now() - latestLog.time < 15000 &&
+        /失败|异常|已停止|意外中断|预算|超时|时限/.test(latestLog.text);
+      if (recentFail) {
+        setQueuePaused(true);
+        say("上一轮执行异常或已停止，追问队列已自动暂停");
+        return;
+      }
+      if (!queuePaused) {
+        const [head, ...rest] = followQueue;
+        sendingQueue.current = true;
+        setFollowQueue(rest);
+        dispatchItem(head)
+          .catch(() => {
+            setFollowQueue((cur) => [head, ...cur]);
+            setQueuePaused(true);
+          })
+          .finally(() => {
+            sendingQueue.current = false;
+          });
+      }
+    }
+  }, [roomBusy, followQueue, queuePaused, state.logs[0]?.id]);
+  const moveQueue = (idx, delta) =>
+    setFollowQueue((old) => {
+      const next = [...old];
+      const target = idx + delta;
+      if (target < 0 || target >= next.length) return old;
+      [next[idx], next[target]] = [next[target], next[idx]];
+      return next;
+    });
+  const editQueue = (id) => {
+    const item = followQueue.find((u) => u.id === id);
+    if (!item) return;
+    setFollowQueue((old) => old.filter((u) => u.id !== id));
+    set(item.text || "");
+    if (item.files?.length) A(item.files);
+    requestAnimationFrame(() => input.current?.focus());
+  };
+  const sendQueueNow = async (id) => {
+    const item = followQueue.find((u) => u.id === id);
+    if (!item) return;
+    setFollowQueue((old) => old.filter((u) => u.id !== id));
+    setQueuePaused(false);
+    try {
+      await dispatchItem(item);
+    } catch {
+      setFollowQueue((old) => [item, ...old]);
+      setQueuePaused(true);
+    }
+  };
+  const mergeQueueAll = async () => {
+    if (!followQueue.length) return;
+    const allItems = [...followQueue];
+    const merged = {
+      text: allItems.map((u) => u.text).filter(Boolean).join("\n\n"),
+      files: allItems.flatMap((u) => u.files || []),
+    };
+    setFollowQueue([]);
+    setQueuePaused(false);
+    try {
+      await dispatchItem(merged);
+    } catch {
+      setFollowQueue(allItems);
+      setQueuePaused(true);
+    }
+  };
+  const resumeQueue = async () => {
+    setQueuePaused(false);
+    if (!roomBusy && followQueue.length) {
+      await sendQueueNow(followQueue[0].id);
+    }
   };
   function key(e) {
     if (e.nativeEvent.isComposing) return;
@@ -1875,7 +2088,7 @@ function Chat({
     }
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
-      send();
+      send({ forceNow: e.ctrlKey || e.metaKey });
     }
   }
   effect(() => {
@@ -2017,6 +2230,27 @@ function Chat({
           />
         ))}
         <span className="grow" />
+        <Btn
+          n="FileCheck2"
+          t="将本群讨论收敛为可直接交给 Harness（Antigravity / Codex / DSH）执行的终版方案"
+          fn={(e) => {
+            const avail = group.filter(
+              (p) => p.id !== "me" && !p.deleted && !p.disabled && !p.muted,
+            );
+            if (avail.length <= 1) return packNow(avail[0]?.id || "");
+            showMenu?.(e, [
+              { header: "选择收敛终版方案的成员" },
+              { label: "自动选择（主持人 / 最近发言）", fn: () => packNow("") },
+              { sep: true },
+              ...avail.map((p) => ({
+                label: `由 @${p.name} 收敛方案`,
+                fn: () => packNow(p.id),
+              })),
+            ]);
+          }}
+        >
+          收敛方案
+        </Btn>
         {picked.length > 0 && (
           <>
             <button onClick={() => copy(chosen)}>
@@ -2057,10 +2291,29 @@ function Chat({
             atBottom.current = gap < 70;
             setShowBottom(gap > 220);
           }}
+          onMouseUp={() => {
+            const sel = window.getSelection?.();
+            const text = sel?.toString().trim() || "";
+            if (text.length < 2 || !sel?.rangeCount) {
+              setSelPop(null);
+              return;
+            }
+            const rect = sel.getRangeAt(0).getBoundingClientRect();
+            if (!rect.width && !rect.height) {
+              setSelPop(null);
+              return;
+            }
+            setSelPop({
+              text: text.slice(0, 4000),
+              x: Math.max(96, Math.min(window.innerWidth - 96, rect.left + rect.width / 2)),
+              y: Math.max(48, rect.top - 8),
+            });
+          }}
           onClick={() => {
             X(null);
             U(null);
             E(false);
+            if (!window.getSelection?.()?.toString().trim()) setSelPop(null);
           }}
         >
         {messages.length >= limit && (
@@ -2136,6 +2389,11 @@ function Chat({
             showMenu?.(e, [
               !v.revoked &&
                 sel && {
+                  label: "引用选中段到输入框",
+                  fn: () => quoteSelection(sel),
+                },
+              !v.revoked &&
+                sel && {
                   label: "复制选中内容",
                   fn: () => copy(sel),
                 },
@@ -2143,6 +2401,15 @@ function Chat({
                 label: "复制消息",
                 fn: () => copy(fullText),
               },
+              !v.revoked && {
+                label: "复制为 Harness 提示词",
+                fn: () => copyHarnessPrompt(fullText),
+              },
+              !v.revoked && {
+                label: "保存方案到项目目录",
+                fn: () => savePlanFile(fullText),
+              },
+              !v.revoked && { sep: true },
               !v.revoked && {
                 label: "引用回复",
                 fn: () => {
@@ -2161,6 +2428,12 @@ function Chat({
                     set(fullText);
                     requestAnimationFrame(() => input.current?.focus());
                   },
+                },
+              mine &&
+                !v.revoked && {
+                  label: "回退到此消息并重编",
+                  danger: true,
+                  fn: () => rewindMsg(v),
                 },
               !v.revoked &&
                 !v.taskId &&
@@ -2216,7 +2489,8 @@ function Chat({
           return (
             <article
               key={v.id}
-              className={mine ? "mine" : ""}
+              data-msg-id={v.id}
+              className={(mine ? "mine" : "") + (flashId === v.id ? " flash" : "")}
               onContextMenu={openMsgMenu}
             >
               <Avatar
@@ -2309,6 +2583,22 @@ function Chat({
                         n="Copy"
                         fn={() => copy(pretty(v.display || v.text))}
                       />
+                      {!mine && v.author !== "system" && (
+                        <>
+                          <Btn
+                            t="复制为 Harness 提示词（适配 Antigravity / Codex / DSH）"
+                            n="Rocket"
+                            fn={() =>
+                              copyHarnessPrompt(pretty(v.display || v.text))
+                            }
+                          />
+                          <Btn
+                            t="保存方案到项目目录（docs/plans）"
+                            n="FileDown"
+                            fn={() => savePlanFile(pretty(v.display || v.text))}
+                          />
+                        </>
+                      )}
                       <Btn
                         n="ThumbsUp"
                         t="回应"
@@ -2409,6 +2699,19 @@ function Chat({
           </article>
         ))}
         </div>
+        <MessageRail
+          messages={visible}
+          pretty={pretty}
+          onJump={jumpToMessage}
+        />
+        <SelectionQuote
+          popup={selPop}
+          onQuote={quoteSelection}
+          onCopy={(t) => {
+            copy(t);
+            setSelPop(null);
+          }}
+        />
         {showBottom && (
           <button
             type="button"
@@ -2513,6 +2816,28 @@ function Chat({
           </button>
         </div>
       )}
+      {savedPlan && (
+        <div className="planSavedBar row">
+          <I n="FileCheck2" s={15} />
+          <span className="grow cut" title={savedPlan.path}>
+            方案已落盘：<b>{savedPlan.relative}</b>
+          </span>
+          <button
+            type="button"
+            className="primary"
+            onClick={() => copy(savedPlan.harnessHint)}
+          >
+            复制 Harness 执行指令
+          </button>
+          <button
+            type="button"
+            onClick={() => call("openPath", { path: savedPlan.path }).catch(() => {})}
+          >
+            在资源管理器定位
+          </button>
+          <Btn n="X" s={14} t="关闭" fn={() => setSavedPlan(null)} />
+        </div>
+      )}
       <div
         className="composer"
         onDragOver={(e) => e.preventDefault()}
@@ -2521,6 +2846,22 @@ function Chat({
           attach(e.dataTransfer.files, true);
         }}
       >
+        <QueueTray
+          queue={followQueue}
+          paused={queuePaused}
+          onMove={moveQueue}
+          onEdit={editQueue}
+          onRemove={(id) =>
+            setFollowQueue((old) => old.filter((u) => u.id !== id))
+          }
+          onSendNow={sendQueueNow}
+          onMergeAll={mergeQueueAll}
+          onResume={resumeQueue}
+          onClear={() => {
+            setFollowQueue([]);
+            setQueuePaused(false);
+          }}
+        />
         <Tuning
           once
           people={tagged}
@@ -2756,7 +3097,9 @@ function Chat({
         </div>
         <textarea
           ref={input}
-          placeholder={"发送消息、粘贴路径、输入 /bind 绑定目录或 @ 提及成员"}
+          placeholder={
+            "发送消息、粘贴路径、输入 /bind 绑定目录、/pack 收敛方案或 @ 提及成员"
+          }
           value={draft}
           onChange={(e) => update(e.target)}
           onKeyDown={key}
@@ -2774,6 +3117,24 @@ function Chat({
           }}
         />
         <div className="row">
+          <label
+            style={{
+              fontSize: 12,
+              color: "var(--muted)",
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 4,
+              cursor: "pointer",
+            }}
+            title="AI 输出时发出的新指令先排入输入框上方队列，本轮完成后自动续发；Ctrl+Enter 可随时立即插队"
+          >
+            <input
+              type="checkbox"
+              checked={autoQueue}
+              onChange={(e) => setAutoQueue(e.target.checked)}
+            />
+            忙碌时排队
+          </label>
           <span className="grow" />
           <small>
             {rootCmd
@@ -2783,24 +3144,32 @@ function Chat({
                   ? "工作区指令 · 解绑共享目录"
                   : "工作区指令 · 绑定共享目录" +
                     (rootCmd.rest ? "并执行后续任务" : "（不消耗模型调用）")
-              : order
-                ? order.reminder
-                  ? "定时提醒 · 不调用模型"
-                  : order.delay
-                    ? "定时执行 · 到点调用模型"
-                    : "后台任务 · 结束后汇报"
-                : "Enter 发送 · Shift + Enter 换行"}
+              : packCmd
+                ? "收敛终版方案 · 输出可直接交给 Harness 执行的实施文档"
+                : order
+                  ? order.reminder
+                    ? "定时提醒 · 不调用模型"
+                    : order.delay
+                      ? "定时执行 · 到点调用模型"
+                      : "后台任务 · 结束后汇报"
+                  : roomBusy && autoQueue
+                    ? "Enter 加入队列 · Ctrl+Enter 立即插队 · Shift+Enter 换行"
+                    : "Enter 发送 · Shift + Enter 换行"}
           </small>
-          <Btn n="SendHorizontal" cls="primary" fn={send}>
+          <Btn n="SendHorizontal" cls="primary" fn={() => send()}>
             {rootCmd
               ? rootCmd.action === "bind"
                 ? "绑定"
                 : "执行"
-              : order?.delay
-                ? "安排"
-                : order
-                  ? "执行"
-                  : "发送"}
+              : packCmd
+                ? "收敛"
+                : order?.delay
+                  ? "安排"
+                  : order
+                    ? "执行"
+                    : roomBusy && autoQueue
+                      ? "排队"
+                      : "发送"}
           </Btn>
         </div>
       </div>

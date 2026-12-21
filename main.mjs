@@ -11,6 +11,7 @@ import {
   safeStorage,
   clipboard,
   shell,
+  powerSaveBlocker,
 } from "electron";
 import path from "node:path";
 import fs from "node:fs";
@@ -19,6 +20,7 @@ import { pathToFileURL } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import * as provider from "./providers.mjs";
 import { createCore } from "./core.mjs";
+import { registerOwnPidResolver } from "./proc-guard.mjs";
 import {
   storageFolderName,
   listDrives,
@@ -92,7 +94,22 @@ let win,
   quitting = false,
   timer,
   remote,
+  sleepBlocker = null,
   generation = 0;
+registerOwnPidResolver(() =>
+  (app.getAppMetrics?.() || []).map((m) => m.pid).filter(Boolean),
+);
+function setSleepHold(active) {
+  if (test || quitting) return;
+  if (active) {
+    if (sleepBlocker == null || !powerSaveBlocker.isStarted(sleepBlocker))
+      sleepBlocker = powerSaveBlocker.start("prevent-app-suspension");
+  } else if (sleepBlocker != null) {
+    if (powerSaveBlocker.isStarted(sleepBlocker))
+      powerSaveBlocker.stop(sleepBlocker);
+    sleepBlocker = null;
+  }
+}
 const home = path.join(base, "web", "index.html"),
   setupPage = path.join(base, "web", "setup.html"),
   icon = path.join(base, "icon.png");
@@ -311,6 +328,7 @@ else {
   app.on("second-instance", () => win && show());
   app.on("before-quit", () => {
     quitting = true;
+    setSleepHold(false);
     alerts?.stop();
     generation++;
     remote?.close();
@@ -428,6 +446,7 @@ else {
       dir,
       provider: test ? { ...provider, listModels: undefined } : provider,
       emit,
+      onBusyChange: setSleepHold,
       seal: (key) => safeStorage.encryptString(key).toString("base64"),
       unseal: (v) => safeStorage.decryptString(Buffer.from(v, "base64")),
       notify: (title, body, roomId, report) => {

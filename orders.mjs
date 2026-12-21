@@ -1,3 +1,27 @@
+export function formatHarnessPrompt({ text, room, planPath = "" }) {
+  const roots = room?.roots || [];
+  const mem = String(room?.memoryMd || room?.project || "").trim();
+  const lines = [
+    "请严格按照以下已打磨确认的方案实施并完成验收：",
+    roots.length ? "项目工作区目录：" + roots.join("；") : "",
+    planPath ? "方案文档已保存至：" + planPath : "",
+    mem ? "\n## 项目背景与硬约束（MEMORY）\n" + mem.slice(0, 3000) : "",
+    "\n## 终版实施方案\n" + String(text || "").trim(),
+    "\n## 执行要求\n- 严格遵循方案范围与红线，不擅自扩大无关重构；\n- 改动前先核对当前真实文件状态；\n- 完成后给出改动清单与真实测试/验收证据。",
+  ];
+  return lines.filter(Boolean).join("\n");
+}
+export function parsePackCommand(text) {
+  if (typeof text !== "string" || text.includes("```") || text.includes("~~~"))
+    return null;
+  const trimmed = text.trim();
+  const stripped = trimmed
+    .replace(/^(@(?:\[[\w-]+\]|[^\s，。！？、:：]+)\s+)+/, "")
+    .trim();
+  const m = stripped.match(/^(?:\/pack\b|收敛(?:终版)?方案|打包方案)[：:\s]*([\s\S]*)$/i);
+  if (!m) return null;
+  return { focus: m[1].trim() };
+}
 export function parseRootCommand(text) {
   if (
     typeof text !== "string" ||

@@ -886,3 +886,178 @@ textarea {
 .rootItem:hover {
   background: var(--soft);
 }
+
+.queueTray {
+  border: 1px solid var(--line);
+  background: var(--soft);
+  border-radius: 9px;
+  padding: 7px 10px;
+  margin-bottom: 6px;
+  font-size: 12.5px;
+}
+.queueTray.paused {
+  border-color: var(--red);
+  background: color-mix(in srgb, var(--red) 7%, var(--bg));
+}
+.queueHead {
+  gap: 6px;
+  margin-bottom: 5px;
+  font-weight: 500;
+}
+.queueHead button {
+  padding: 2px 8px;
+  font-size: 12px;
+}
+.queueList {
+  display: grid;
+  gap: 4px;
+  max-height: 112px;
+  overflow: auto;
+}
+.queueCard {
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 4px 8px;
+  gap: 5px;
+}
+.queueCard button {
+  padding: 2px 5px;
+}
+.queueIdx {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--tint);
+  color: var(--blue);
+  font-size: 11px;
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.selPop {
+  position: fixed;
+  z-index: 55;
+  transform: translate(-50%, -100%);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 3px;
+  box-shadow: 0 8px 24px #07132833;
+  gap: 2px;
+}
+.selPop button {
+  font-size: 12px;
+  padding: 4px 8px;
+  border-radius: 6px;
+}
+.msgRail {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 6px 4px;
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--bg) 75%, transparent);
+}
+.railDot {
+  width: 7px;
+  height: 7px;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--line);
+  border: none;
+  transition: transform 0.12s, background 0.12s;
+}
+.railDot:hover {
+  transform: scale(1.6);
+  background: var(--blue);
+}
+.railDot.pinned {
+  background: #e59a24;
+}
+.railDot.pack {
+  background: #14a372;
+}
+article.flash .bubble {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+.memPanel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.memArea {
+  min-height: 210px;
+  resize: vertical;
+  font-size: 12.5px;
+  line-height: 1.5;
+  font-family: inherit;
+}
+.memSessions {
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+  margin-top: 6px;
+  display: grid;
+  gap: 6px;
+}
+.memSessionRow {
+  font-size: 12.5px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  background: var(--soft);
+}
+.imgWrap {
+  position: relative;
+  display: inline-block;
+  line-height: 0;
+}
+.imgWrap.annotating {
+  cursor: crosshair;
+}
+.imgPin {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #e11d48;
+  color: #fff;
+  border: 2px solid #fff;
+  font-size: 11px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  box-shadow: 0 2px 6px #0006;
+}
+.imgNotes {
+  padding: 10px 14px;
+  border-top: 1px solid var(--line);
+  background: var(--bg);
+}
+.imgPinList {
+  display: grid;
+  gap: 6px;
+  max-height: 130px;
+  overflow: auto;
+}
+.pinTag {
+  font-size: 12px;
+  font-weight: 600;
+  color: #e11d48;
+  width: 28px;
+  flex: none;
+}
+.planSavedBar {
+  padding: 6px 16px;
+  background: color-mix(in srgb, #14a372 10%, var(--bg));
+  border-top: 1px solid var(--line);
+  font-size: 12.5px;
+  gap: 8px;
+}

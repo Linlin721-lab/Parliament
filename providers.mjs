@@ -2,6 +2,11 @@ import { agy } from "./agy.mjs";
 import { withCam, discover, cleanCamTemp } from "./cam.mjs";
 export { discover, cleanCamTemp };
 import { customRun, customModels, customCheck } from "./custom.mjs";
+import {
+  killProcessTree,
+  createStderrTail,
+  createDeltaCoalescer,
+} from "./proc-guard.mjs";
 import { spawn, execFile } from "node:child_process";
 import { createInterface } from "node:readline";
 import { promisify } from "node:util";
@@ -156,7 +161,16 @@ async function generate({ account, prompt, onDelta, signal, onStatus }) {
   return { text, usage };
 }
 
+let cachedCodexExe = "";
 async function executable(env) {
+  if (cachedCodexExe) {
+    try {
+      await access(cachedCodexExe);
+      return cachedCodexExe;
+    } catch {
+      cachedCodexExe = "";
+    }
+  }
   const system = path.join(env.SystemRoot, "System32");
   try {
     const { stdout } = await promisify(execFile)(
@@ -172,6 +186,7 @@ async function executable(env) {
     if (path.isAbsolute(stdout.trim())) {
       const file = path.join(stdout.trim(), "app", "resources", "codex.exe");
       await access(file);
+      cachedCodexExe = file;
       return file;
     }
   } catch {}
@@ -179,6 +194,7 @@ async function executable(env) {
     const file = path.join(dir, "codex.exe");
     try {
       await access(file);
+      cachedCodexExe = file;
       return file;
     } catch {}
   }
@@ -364,14 +380,15 @@ async function launch(home, signal, workdir = "") {
   const child = spawn(
     file,
     ["app-server", "--stdio", "-c", 'cli_auth_credentials_store="file"'],
-    { env, cwd, windowsHide: true, stdio: ["pipe", "pipe", "ignore"] },
+    { env, cwd, windowsHide: true, stdio: ["pipe", "pipe", "pipe"] },
   );
+  const stderrTail = createStderrTail(child.stderr, 4096);
   child.stdin.on("error", () => {});
   child.on("error", () => child.stdout.destroy());
-  return child;
+  return { child, stderrTail, cwd };
 }
 
-// A fresh process owns exactly one operation. No shared RPC ids or thread state.
+// Each run owns its app-server process and optionally resumes a persistent threadId.
 async function codex(
   {
     home,
@@ -379,49 +396,75 @@ async function codex(
     account,
     onStatus,
     prompt,
+    fullPrompt,
+    resumeSessionId = "",
     onDelta,
     onStep,
     fullAccess = false,
+    accessMode = "",
     workspace = "",
   },
   operation,
 ) {
-  const workdir = operation === "run" && fullAccess && workspace ? workspace : "";
-  const child = await launch(home, signal, workdir);
+  const mode = accessMode || (fullAccess ? "full" : "none");
+  const workdir =
+    operation === "run" && (mode === "full" || mode === "read") && workspace
+      ? workspace
+      : "";
+  const { child, stderrTail, cwd } = await launch(home, signal, workdir);
   const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
   const stream = lines[Symbol.asyncIterator]();
+  const coalescer = createDeltaCoalescer(onDelta, { maxChars: 8192, flushMs: 35 });
   let seq = 0,
     threadId,
     turnId,
     text = "",
     usage = missing();
-  const send = (v) => child.stdin.write(JSON.stringify(v) + "\n");
+  const send = (v) => {
+    try {
+      if (child.stdin.writable) child.stdin.write(JSON.stringify(v) + "\n");
+    } catch {}
+  };
   function cancel() {
+    coalescer.cancel();
     if (turnId)
       send({
         id: ++seq,
         method: "turn/interrupt",
         params: { threadId, turnId },
       });
-    child.stdin.end();
+    try {
+      child.stdin.end();
+    } catch {}
     setTimeout(() => {
-      if (child.exitCode === null) child.kill();
+      if (child.exitCode === null) killProcessTree(child);
     }, 250).unref();
   }
   signal.addEventListener("abort", cancel, { once: true });
   async function next() {
-    signal.throwIfAborted();
-    const { value, done } = await stream.next();
-    signal.throwIfAborted();
-    if (done) throw Error("Codex 服务已断开");
-    let msg;
-    try {
-      msg = JSON.parse(value);
-    } catch {
-      throw Error("Codex 协议错误");
+    while (true) {
+      signal.throwIfAborted();
+      const { value, done } = await stream.next();
+      signal.throwIfAborted();
+      if (done) {
+        const detail = stderrTail.summary(180);
+        throw Error("Codex 服务已断开" + (detail ? " · " + detail : ""));
+      }
+      let msg;
+      try {
+        msg = JSON.parse(value);
+      } catch {
+        throw Error("Codex 协议错误");
+      }
+      if (msg.method && msg.id != null) {
+        if (/approval|permission/i.test(String(msg.method)) && mode !== "full") {
+          send({ id: msg.id, result: { decision: "decline" } });
+          continue;
+        }
+        throw Error("拒绝 Codex 额外权限请求");
+      }
+      return msg;
     }
-    if (msg.method && msg.id != null) throw Error("拒绝 Codex 额外权限请求");
-    return msg;
   }
   async function rpc(method, params) {
     const id = ++seq;
@@ -495,9 +538,8 @@ async function codex(
         limits,
       };
     }
-    const start = await rpc(
-      "thread/start",
-      workdir
+    const threadParams =
+      mode === "full" && workdir
         ? {
             ephemeral: false,
             cwd: workdir,
@@ -509,27 +551,65 @@ async function codex(
             approvalPolicy: "never",
             model: account.model || null,
           }
-        : {
-            ephemeral: true,
-            isolatedDynamicTools: true,
-            dynamicTools: [],
-            baseInstructions:
-              "Respond only in text as the assigned Parliament member. You have no local tools.",
-            developerInstructions: "No command execution.",
-            sandbox: "read-only",
-            approvalPolicy: "never",
-            environments: [],
-            model: account.model || null,
-          },
-    );
-    threadId = start.thread.id;
+        : mode === "read" && workdir
+          ? {
+              ephemeral: false,
+              cwd: workdir,
+              baseInstructions:
+                "You are an assigned Parliament advisor granted READ-ONLY access to the project workspace in " +
+                workdir +
+                ". Inspect files, search code, and cite exact real file paths and line numbers to refine plans. Never modify files, run destructive commands, or access ParliamentData/credentials.",
+              sandbox: "read-only",
+              approvalPolicy: "never",
+              model: account.model || null,
+            }
+          : {
+              ephemeral: false,
+              cwd,
+              isolatedDynamicTools: true,
+              dynamicTools: [],
+              baseInstructions:
+                "Respond only in text as the assigned Parliament member. You have no local tools.",
+              developerInstructions: "No command execution.",
+              sandbox: "read-only",
+              approvalPolicy: "never",
+              environments: [],
+              model: account.model || null,
+            };
+    let resumed = false;
+    if (resumeSessionId) {
+      try {
+        const res = await rpc("thread/resume", {
+          threadId: resumeSessionId,
+          cwd: threadParams.cwd,
+          sandbox: threadParams.sandbox,
+          approvalPolicy: "never",
+          model: account.model || null,
+        });
+        threadId = res?.thread?.id || resumeSessionId;
+        resumed = true;
+      } catch {
+        resumed = false;
+      }
+    }
+    if (!resumed) {
+      const start = await rpc("thread/start", threadParams);
+      threadId = start.thread.id;
+    }
+    const turnInput = resumed ? prompt : fullPrompt || prompt;
     const turn = await rpc("turn/start", {
       threadId,
-      input: [{ type: "text", text: prompt, text_elements: [] }],
+      input: [{ type: "text", text: turnInput, text_elements: [] }],
       effort: account.effort || null,
     });
     turnId = turn.turn.id;
-    onStatus?.(workdir ? "正在执行本地任务" : "正在生成");
+    onStatus?.(
+      mode === "full" && workdir
+        ? "正在执行本地任务"
+        : mode === "read" && workdir
+          ? "正在只读查证项目"
+          : "正在生成",
+    );
     while (true) {
       const { method, params: p } = await next();
       if (p?.threadId !== threadId || (p.turnId && p.turnId !== turnId))
@@ -541,7 +621,7 @@ async function codex(
       }
       if (method === "item/agentMessage/delta") {
         text += p.delta;
-        onDelta?.(p.delta);
+        coalescer.push(p.delta);
       }
       if (
         method === "item/completed" &&
@@ -549,7 +629,7 @@ async function codex(
         !text
       ) {
         text = p.item.text;
-        onDelta?.(text);
+        coalescer.push(text);
       }
       if (method === "thread/tokenUsage/updated") {
         const u = p.tokenUsage.total;
@@ -561,27 +641,34 @@ async function codex(
         };
       }
       if (method === "turn/completed" && p.turn.id === turnId) {
+        coalescer.flush();
         if (p.turn.status !== "completed" || !text) {
           const code = p.turn.error?.codexErrorInfo;
+          const detail =
+            p.turn.error?.message || stderrTail.summary(180) || "";
           throw Object.assign(
             Error(
               code === "usageLimitExceeded"
                 ? "额度不足"
-                : "Codex 执行失败，请检查网络、模型与登录状态",
+                : "Codex 执行失败" +
+                    (detail ? " · " + detail : "，请检查网络、模型与登录状态"),
             ),
             { usage },
           );
         }
-        return { text, usage, sessionId: threadId };
+        return { text, usage, sessionId: threadId, resumed };
       }
     }
   } finally {
+    coalescer.flush();
     signal.removeEventListener("abort", cancel);
     lines.close();
     if (!signal.aborted) {
-      child.stdin.end();
+      try {
+        child.stdin.end();
+      } catch {}
       setTimeout(() => {
-        if (child.exitCode === null) child.kill();
+        if (child.exitCode === null) killProcessTree(child);
       }, 1000).unref();
     }
   }

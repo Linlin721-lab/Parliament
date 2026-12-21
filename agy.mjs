@@ -2,9 +2,28 @@ import { spawn } from "node:child_process";
 import { mkdirSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { createInterface } from "node:readline";
+import {
+  killProcessTree,
+  createStderrTail,
+  createDeltaCoalescer,
+} from "./proc-guard.mjs";
 const exe =
   process.env.PARLIAMENT_AGY_PATH || "D:\\Programs\\ParliamentCLI\\agy.exe";
 export const fullSettings = { useG1Credits: false };
+export const readOnlySettings = {
+  useG1Credits: false,
+  permissions: {
+    deny: [
+      "write_file",
+      "edit_file",
+      "delete_file",
+      "command",
+      "mcp",
+      "execute_url",
+      "download_url",
+    ].map((x) => x + "(*)"),
+  },
+};
 export const settings = {
   useG1Credits: false,
   permissions: {
@@ -143,12 +162,16 @@ export async function agy(
     onDelta,
     onStep,
     prompt,
+    fullPrompt,
+    resumeSessionId = "",
     fullAccess = false,
+    accessMode = "",
     workspace = "",
     workspaces = [],
   },
   op,
 ) {
+  const mode = accessMode || (fullAccess ? "full" : "none");
   const safeDir = (d) => {
     if (!d || !/^[A-Z]:\\/i.test(d)) return "";
     const resolved = path.resolve(d);
@@ -157,7 +180,7 @@ export async function agy(
     return resolved;
   };
   let cwd;
-  if (op === "run" && fullAccess && workspace) {
+  if (op === "run" && (mode === "full" || mode === "read") && workspace) {
     cwd = safeDir(workspace);
     if (!cwd) throw Error("工作目录无效或为链接");
   } else {
@@ -165,25 +188,34 @@ export async function agy(
     mkdirSync(cwd, { recursive: true });
     if (!safeDir(cwd)) throw Error("账号目录无效");
   }
-  const activeSettings = op === "run" && fullAccess ? fullSettings : settings;
-  const env = Object.fromEntries(
-    [
-      "SystemRoot",
-      "PATH",
-      "USERPROFILE",
-      "APPDATA",
-      "LOCALAPPDATA",
-      "TEMP",
-      "TMP",
-      "USERNAME",
-      "ProgramData",
-      "ProgramFiles",
-      "ComSpec",
-    ]
-      .filter((k) => process.env[k])
-      .map((k) => [k, process.env[k]]),
-  );
+  const activeSettings =
+    op === "run" && mode === "full"
+      ? fullSettings
+      : op === "run" && mode === "read" && workspace
+        ? readOnlySettings
+        : settings;
+  const env = {
+    ...Object.fromEntries(
+      [
+        "SystemRoot",
+        "PATH",
+        "USERPROFILE",
+        "APPDATA",
+        "LOCALAPPDATA",
+        "TEMP",
+        "TMP",
+        "USERNAME",
+        "ProgramData",
+        "ProgramFiles",
+        "ComSpec",
+      ]
+        .filter((k) => process.env[k])
+        .map((k) => [k, process.env[k]]),
+    ),
+    AGY_CLI_DISABLE_AUTO_UPDATE: "true",
+  };
   let sessionId = "";
+  let emittedText = false;
   async function invoke(args, input) {
     signal.throwIfAborted();
     const child = spawn(
@@ -193,10 +225,19 @@ export async function agy(
         cwd,
         env,
         windowsHide: true,
-        signal,
-        stdio: ["pipe", "pipe", "ignore"],
+        stdio: ["pipe", "pipe", "pipe"],
       },
     );
+    const stderrTail = createStderrTail(child.stderr, 4096);
+    const coalescer = createDeltaCoalescer((chunk) => {
+      emittedText = true;
+      onDelta?.(chunk);
+    });
+    const onAbort = () => {
+      coalescer.cancel();
+      killProcessTree(child);
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
     const done = new Promise((resolve) => {
       child.once("error", () => resolve(-1));
       child.once("close", resolve);
@@ -205,41 +246,52 @@ export async function agy(
     child.stdin.end(input);
     let result;
     const models = [];
-    for await (const line of createInterface({ input: child.stdout })) {
-      if (op === "models") {
-        const m = line.trim().match(/^([a-zA-Z0-9_.-]+)\s+(.+)$/);
-        if (
-          m &&
-          m[1] !== "Fetching" &&
-          !m[1].startsWith("Warning") &&
-          (line.includes("\t") || m[1].includes("-"))
-        )
-          models.push({ id: m[1], name: m[2] });
-        continue;
+    try {
+      for await (const line of createInterface({ input: child.stdout })) {
+        if (op === "models") {
+          const m = line.trim().match(/^([a-zA-Z0-9_.-]+)\s+(.+)$/);
+          if (
+            m &&
+            m[1] !== "Fetching" &&
+            !m[1].startsWith("Warning") &&
+            (line.includes("\t") || m[1].includes("-"))
+          )
+            models.push({ id: m[1], name: m[2] });
+          continue;
+        }
+        let v;
+        try {
+          v = JSON.parse(line);
+        } catch {
+          continue;
+        }
+        const parsed = parseStepEvent(v);
+        if (parsed.conversationId) sessionId = parsed.conversationId;
+        if (parsed.delta) coalescer.push(parsed.delta);
+        if (parsed.step) {
+          onStep?.(parsed.step);
+          if (parsed.step.state === "running") onStatus?.(parsed.step.title);
+        }
+        if (v.event === "result") result = v.result;
+        else if (v.command) result = v;
       }
-      let v;
-      try {
-        v = JSON.parse(line);
-      } catch {
-        continue;
+      coalescer.flush();
+      const code = await done;
+      signal.throwIfAborted();
+      if (code === -1)
+        throw Error("无法启动 Antigravity CLI，请检查 PARLIAMENT_AGY_PATH");
+      if (code !== 0) {
+        const detail = stderrTail.summary(180);
+        throw Error(
+          "Antigravity 操作失败" +
+            (detail ? " · " + detail : "，请检查登录、订阅额度和模型"),
+        );
       }
-      const parsed = parseStepEvent(v);
-      if (parsed.conversationId) sessionId = parsed.conversationId;
-      if (parsed.delta) onDelta?.(parsed.delta);
-      if (parsed.step) {
-        onStep?.(parsed.step);
-        if (parsed.step.state === "running") onStatus?.(parsed.step.title);
-      }
-      if (v.event === "result") result = v.result;
-      else if (v.command) result = v;
+      return op === "models" ? models : result;
+    } finally {
+      coalescer.flush();
+      signal.removeEventListener("abort", onAbort);
     }
-    const code = await done;
-    signal.throwIfAborted();
-    if (code === -1)
-      throw Error("无法启动 Antigravity CLI，请检查 PARLIAMENT_AGY_PATH");
-    if (code !== 0)
-      throw Error("Antigravity 操作失败，请检查登录、订阅额度和模型");
-    return op === "models" ? models : result;
   }
   if (op === "models") return invoke(["models"]);
   if (op === "login") {
@@ -276,35 +328,65 @@ export async function agy(
     };
   }
   if (!account.check?.ok) throw Error("请先在账号管理中登录或检测 Antigravity");
-  const args = [
+  const baseArgs = [
     "--disable-slash-commands",
     "--input-format",
     "stream-json",
     "--output-format",
     "stream-json",
   ];
-  if (fullAccess) {
-    args.push("--mode", "auto", "--dangerously-skip-permissions");
+  if (mode === "full") {
+    baseArgs.push("--mode", "auto", "--dangerously-skip-permissions");
+  } else if (mode === "read" && workspace) {
+    baseArgs.push("--mode", "plan", "--sandbox");
+  }
+  if ((mode === "full" || mode === "read") && workspace) {
     for (const extra of workspaces) {
       const resolved = safeDir(extra);
       if (resolved && resolved.toLowerCase() !== cwd.toLowerCase())
-        args.push("--add-dir", resolved);
+        baseArgs.push("--add-dir", resolved);
     }
   }
-  if (account.model) args.push("--model", account.model);
-  if (account.effort) args.push("--effort", account.effort);
-  const prefix = fullAccess
-    ? "你已被授予本地工作区完全权限（当前目录：" +
-      cwd +
-      "），可直接读取/修改文件与执行命令完成任务；严禁读取或修改议会数据目录及任何密钥/登录文件。\n"
-    : "仅以文本回答，不使用内置工具。\n";
-  const input =
+  if (account.model) baseArgs.push("--model", account.model);
+  if (account.effort) baseArgs.push("--effort", account.effort);
+  const prefix =
+    mode === "full" && workspace
+      ? "你已被授予本地工作区完全权限（当前目录：" +
+        cwd +
+        "），可直接读取/修改文件与执行命令完成任务；严禁读取或修改议会数据目录及任何密钥/登录文件。\n"
+      : mode === "read" && workspace
+        ? "你已被授予本地项目只读权限（当前目录：" +
+          cwd +
+          "），可直接读取与检索项目源码核对事实并输出方案；严禁修改文件、执行写命令或访问议会数据目录及密钥文件。\n"
+        : "仅以文本回答，不使用内置工具。\n";
+  const buildInput = (body) =>
     JSON.stringify({
       event: "user",
       message: {
-        content: [{ type: "text", text: prefix + prompt }],
+        content: [{ type: "text", text: body }],
       },
     }) + "\n";
-  const parsed = parseResult(await invoke(args, input));
-  return sessionId ? { ...parsed, sessionId } : parsed;
+  let rawResult;
+  let resumed = false;
+  if (resumeSessionId) {
+    try {
+      emittedText = false;
+      rawResult = await invoke(
+        ["--conversation", resumeSessionId, ...baseArgs],
+        buildInput(prompt),
+      );
+      resumed = true;
+    } catch (err) {
+      if (signal.aborted || emittedText || !fullPrompt) throw err;
+      sessionId = "";
+      emittedText = false;
+      rawResult = await invoke(baseArgs, buildInput(prefix + fullPrompt));
+      resumed = false;
+    }
+  } else {
+    rawResult = await invoke(baseArgs, buildInput(prefix + (fullPrompt || prompt)));
+  }
+  const parsed = parseResult(rawResult);
+  const sid = sessionId || (resumed ? resumeSessionId : "");
+  return sid ? { ...parsed, sessionId: sid, resumed } : { ...parsed, resumed };
 }
