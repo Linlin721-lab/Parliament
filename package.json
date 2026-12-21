@@ -20,6 +20,7 @@
       "main.mjs",
       "storage.mjs",
       "preload.cjs",
+      "setup-preload.cjs",
       "core.mjs",
       "files.mjs",
       "providers.mjs",

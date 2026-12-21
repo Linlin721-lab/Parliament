@@ -515,7 +515,7 @@ export default function Accounts({ state, call }) {
       </div>
       {!state.accounts.length && (
         <p>
-          先添加 Antigravity、Codex、Google Gemini 或 DeepSeek
+          先添加 Antigravity、Codex、Google Gemini、DeepSeek 或自定义 API
           账号，再将它分配给成员。两个 Plus 账号请分别添加，登录后核对用户指纹。
         </p>
       )}

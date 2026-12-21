@@ -406,8 +406,15 @@ function Edit({ type, data, state, room, call, close, go, open, say }) {
                 {field("access", "文件权限", [
                   ["none", "禁止"],
                   ["read", "只读"],
-                  ["propose", "读取与提交变更"],
+                  ["propose", "读取与审批写入"],
+                  ["full", "完全权限（直接读写 / 原生工具）"],
                 ])}
+                {v.access === "full" && (
+                  <small className="wide" style={{ color: "var(--blue)" }}>
+                    完全权限：API 成员可直接读写/删除群绑定目录中的文件（仍保留变更记录可撤销）；Codex
+                    与 Antigravity 成员在群绑定工作区后将开放原生本地读写与命令工具，仍保护程序数据目录。
+                  </small>
+                )}
                 {field("workdir", "工作子目录（相对路径）")}
                 <div className="row wrap">
                   {check("tools", "任务工具")}
@@ -478,10 +485,63 @@ function Edit({ type, data, state, room, call, close, go, open, say }) {
     </>
   );
 }
-function Settings({ call, room, state }) {
-  const [folder, setFolder] = use("");
+function formatGB(bytes) {
+  if (!Number.isFinite(bytes)) return "";
+  const gb = bytes / 1024 ** 3;
+  return gb >= 100 ? gb.toFixed(0) + " GB" : gb.toFixed(1) + " GB";
+}
+function Steps({ steps, live = false }) {
+  if (!steps?.length) return null;
+  const active = steps.filter((s) => s.state === "running").at(-1);
+  return (
+    <details className="stepsBox" open={live}>
+      <summary>
+        {live
+          ? "实时执行进度 · " +
+            (active?.title || "处理中") +
+            "（" +
+            steps.length +
+            " 步）"
+          : "执行轨迹 · 共 " + steps.length + " 步"}
+      </summary>
+      <div className="stepList">
+        {steps.map((s, idx) => (
+          <div className="stepItem" key={s.id || idx}>
+            <span className={"stepDot " + (s.state || "running")} />
+            <div className="grow">
+              <b>{s.title}</b>
+              {s.detail && <div className="stepDetail">{s.detail}</div>}
+            </div>
+          </div>
+        ))}
+      </div>
+    </details>
+  );
+}
+function Settings({ call, room, state, say }) {
+  const [info, setInfo] = use(null);
+  const [moving, setMoving] = use(false);
+  const [target, setTarget] = use("");
+  const [mode, setMode] = use("copy");
+  const [busy, setBusy] = use(false);
   effect(() => {
-    call("dataPath").then(setFolder);
+    call("storageInfo")
+      .then((v) => {
+        setInfo(v);
+        const otherNonSys = (v.drives || [])
+          .filter(
+            (d) =>
+              !d.isSystem &&
+              !v.dir.toLowerCase().startsWith(d.root.toLowerCase()),
+          )
+          .sort((a, b) => b.freeBytes - a.freeBytes)[0];
+        const rec =
+          otherNonSys ||
+          v.drives?.find((d) => d.recommended) ||
+          v.drives?.[0];
+        if (rec) setTarget(rec.root);
+      })
+      .catch(() => {});
   }, []);
   const [auto, A] = use(false),
     [remote, R] = use(null),
@@ -504,6 +564,27 @@ function Settings({ call, room, state }) {
       return () => clearInterval(t);
     }
   }, [remote]);
+  const folder = info?.dir || "";
+  const switchNow = async () => {
+    if (!target.trim() || busy) return;
+    if (
+      !confirm(
+        (mode === "copy"
+          ? "将复制当前聊天记录、账号与备份到新目录，保留原目录作为备份，并立即重启应用。是否继续？"
+          : "将切换到新的空白数据目录并立即重启应用（原目录完整保留）。是否继续？") +
+          "\n目标父目录：" +
+          target.trim(),
+      )
+    )
+      return;
+    setBusy(true);
+    try {
+      await call("switchStorage", { parent: target.trim(), mode });
+      say("已切换数据目录，正在重启…");
+    } catch {
+      setBusy(false);
+    }
+  };
   return (
     <>
       <h3>桌面端</h3>
@@ -515,7 +596,104 @@ function Settings({ call, room, state }) {
         />{" "}
         登录 Windows 时启动
       </label>
-      <p>关闭或最小化窗口后继续在托盘运行。数据保存在 {folder}。</p>
+      <div className="storageBox">
+        <div className="row wrap">
+          <span className="grow">
+            <b>数据存储位置</b> · {folder || "读取中…"}
+          </span>
+          <button
+            disabled={info?.override}
+            title={
+              info?.override
+                ? "当前由 PARLIAMENT_STORAGE_ROOT 环境变量临时指定"
+                : "将聊天记录与数据存放到其他磁盘"
+            }
+            onClick={() => setMoving(!moving)}
+          >
+            {moving ? "收起" : "更改位置到其他磁盘"}
+          </button>
+        </div>
+        <small className="muted">
+          关闭或最小化窗口后继续在托盘运行。聊天记录、账号、缓存与日志均保存在上述目录中。
+          {info?.override ? "（当前受环境变量临时覆盖）" : ""}
+        </small>
+        {moving && info && (
+          <>
+            <div className="driveChips">
+              {(info.drives || []).map((d) => (
+                <button
+                  key={d.root}
+                  type="button"
+                  className={
+                    "driveChip" +
+                    (target.toLowerCase().startsWith(d.root.toLowerCase())
+                      ? " selected"
+                      : "")
+                  }
+                  onClick={() => setTarget(d.root)}
+                >
+                  {d.letter} 盘 · 可用 {formatGB(d.freeBytes)}
+                  {d.recommended ? "（推荐）" : ""}
+                </button>
+              ))}
+            </div>
+            <div className="row">
+              <input
+                className="grow"
+                value={target}
+                onChange={(e) => setTarget(e.target.value)}
+                placeholder="例如 D:\ 或 E:\Parliament"
+              />
+              <button
+                type="button"
+                onClick={async () => {
+                  const p = await call("pickStorageParent", {
+                    defaultPath: target,
+                  });
+                  if (p) setTarget(p);
+                }}
+              >
+                浏览…
+              </button>
+            </div>
+            <div className="row wrap">
+              <label>
+                <input
+                  type="radio"
+                  name="storageMode"
+                  checked={mode === "copy"}
+                  onChange={() => setMode("copy")}
+                />{" "}
+                复制当前聊天记录与账号到新盘（原目录保留作备份）
+              </label>
+              <label>
+                <input
+                  type="radio"
+                  name="storageMode"
+                  checked={mode === "fresh"}
+                  onChange={() => setMode("fresh")}
+                />{" "}
+                仅切换到新位置（使用空白或已有数据，原目录保留）
+              </label>
+            </div>
+            <div className="row">
+              <small className="grow muted">
+                目标专用目录：
+                {target
+                  ? target.replace(/[\\/]+$/, "") + "\\" + info.folderName
+                  : "未选择"}
+              </small>
+              <button
+                className="primary"
+                disabled={busy || !target.trim()}
+                onClick={switchNow}
+              >
+                {busy ? "正在迁移并重启…" : "确认切换并重启"}
+              </button>
+            </div>
+          </>
+        )}
+      </div>
       <div className="row">
         <button onClick={() => call("backup").then(B)}>备份数据库</button>
         <button onClick={() => call("restore")}>恢复快照</button>
@@ -675,16 +853,60 @@ function App() {
             : accounts.find((a) => a.id === p.account)?.check
               ? "检测失败"
               : "未检测");
+  const accessLabels = [
+    ["none", "禁止读写"],
+    ["read", "只读"],
+    ["propose", "审批写"],
+    ["full", "完全权限"],
+  ];
+  const changeAccess = async (p, next) => {
+    try {
+      await call("setAccess", { id: p.id, access: next });
+      if (next === "full" && !room.roots?.length)
+        say("已赋予「" + p.name + "」完全权限，请在会话设置绑定共享目录");
+      else
+        say(
+          "已将「" +
+            p.name +
+            "」权限设为" +
+            (accessLabels.find((a) => a[0] === next)?.[1] || next),
+        );
+    } catch {}
+  };
   const list = (items) =>
     items.map((p) => (
       <div className="person row" key={p.id} onClick={() => profile(p)}>
         <Avatar p={p} size={34} />
         <div className="grow cut">
-          <b>{p.name}</b>{" "}
-          <small>
-            {p.role} {p.id !== "me" ? "@" + p.handle : ""}
-          </small>
-          <div className="muted">{p === me ? "在线" : status(p)}</div>
+          <div className="cut">
+            <b>{p.name}</b>{" "}
+            <small>
+              {p.role} {p.id !== "me" ? "@" + p.handle : ""}
+            </small>
+          </div>
+          <div className="row" style={{ gap: 6, marginTop: 2 }}>
+            <span className="muted cut">{p === me ? "在线" : status(p)}</span>
+            {p !== me && (
+              <select
+                className={
+                  "accessSelect " + (p.access === "full" ? "full" : "")
+                }
+                title="文件与本地执行权限"
+                value={p.access || "none"}
+                onClick={(e) => e.stopPropagation()}
+                onChange={(e) => {
+                  e.stopPropagation();
+                  changeAccess(p, e.target.value);
+                }}
+              >
+                {accessLabels.map(([k, t]) => (
+                  <option key={k} value={k}>
+                    {t}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
         </div>
         {active.some((x) => x.id === p.id) ? (
           <Btn
@@ -877,9 +1099,20 @@ function App() {
               {label(room)} <small>({group.length})</small>
             </h3>
             <span className="muted">
-              {room.paused
-                ? "自动交流已暂停"
-                : active.filter((x) => x.roomId === rid).length + " 项执行中"}
+              {(() => {
+                const inRoom = active.filter((x) => x.roomId === rid);
+                const runN = inRoom.filter((x) => x.running !== false && x.status !== "排队中" && x.status !== "已暂停").length;
+                const waitN = inRoom.length - runN;
+                if (room.paused)
+                  return runN
+                    ? "自动交流已暂停 · 还有 " + runN + " 项执行中"
+                    : "自动交流已暂停";
+                return (
+                  runN +
+                  " 项执行中" +
+                  (waitN > 0 ? " · " + waitN + " 项排队" : "")
+                );
+              })()}
             </span>
           </div>
           <select
@@ -1203,7 +1436,15 @@ function Chat({
     picker = ref(),
     atBottom = ref(true);
   const invoke = (action, p) => call(action, { roomId: room.id, ...p });
-  const drafts = active.filter((x) => x.roomId === room.id && x.draft);
+  const drafts = active.filter(
+    (x) =>
+      x.roomId === room.id &&
+      (x.draft || x.steps?.length || x.running === true),
+  );
+  const [dataDir, setDataDir] = use("");
+  effect(() => {
+    call("dataPath").then(setDataDir).catch(() => {});
+  }, []);
   const pretty = (s) =>
     s.replace(
       /@\[([a-z0-9-]+)\]/gi,
@@ -1395,7 +1636,11 @@ function Chat({
   effect(() => {
     if (atBottom.current && scroll.current)
       scroll.current.scrollTop = scroll.current.scrollHeight;
-  }, [messages.at(-1)?.id, drafts.map((x) => x.draft.length).join(), filter]);
+  }, [
+    messages.at(-1)?.id,
+    drafts.map((x) => x.draft.length + ":" + (x.steps?.length || 0)).join(),
+    filter,
+  ]);
   const [reading, setReading] = use(false);
   const readLocal = async () => {
     setReading(true);
@@ -1574,9 +1819,18 @@ function Chat({
               <div className="steps">
                 {[
                   [
+                    "HardDrive",
+                    "数据存储位置",
+                    dataDir
+                      ? "当前：" + dataDir + "（点击可改到其他磁盘）"
+                      : "选择聊天记录与数据存放的磁盘位置",
+                    () => open("settings"),
+                    !!dataDir,
+                  ],
+                  [
                     "KeyRound",
                     "连接账号",
-                    "Codex、Gemini 或 DeepSeek",
+                    "Codex、Antigravity、Gemini、DeepSeek 或自定义 API",
                     () => open("accounts"),
                     accounts.length,
                   ],
@@ -1658,6 +1912,7 @@ function Chat({
                           {pretty(quote.display || quote.text).slice(0, 110)}
                         </blockquote>
                       )}
+                      <Steps steps={v.steps} />
                       {render(v.display || v.text)}
                       {v.attachments?.map((f) => (
                         <Attachment key={f.id} file={f} call={call} />
@@ -1766,12 +2021,24 @@ function Chat({
             </article>
           );
         })}
-        {drafts.map((v) => (
-          <article key={v.id}>
+        {drafts.map((v, i) => (
+          <article key={v.id + "-" + i}>
             <Avatar p={who(v.id)} />
             <div className="body">
-              {who(v.id)?.name}
-              <div className="bubble">{pretty(v.draft)}</div>
+              <div className="by">
+                <b>{who(v.id)?.name}</b>{" "}
+                <small>{v.status || "处理中"}</small>
+              </div>
+              <div className="bubble">
+                <Steps steps={v.steps} live />
+                {v.draft ? (
+                  pretty(v.draft)
+                ) : (
+                  <span className="muted">
+                    {v.status || "正在执行本地任务…"}
+                  </span>
+                )}
+              </div>
             </div>
           </article>
         ))}

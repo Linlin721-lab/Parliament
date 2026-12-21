@@ -151,3 +151,30 @@ test("external changes, source snapshots and sensitive directories", (t) => {
     call("propose", { path: "src/new", content: "test" }, priv),
   );
 });
+
+test("full access direct write and delete stay audited, restorable and sandboxed", (t) => {
+  const { root, call } = setup(t);
+  const fullAgent = { id: "F", access: "full", workdir: "src" };
+  const rel = "src/direct.txt",
+    abs = path.join(root, rel);
+  const w1 = call("write", { path: rel, content: "初版", note: "直写" }, fullAgent);
+  assert.equal(fs.readFileSync(abs, "utf8"), "初版");
+  assert.equal(call("history")[0].state, "applied");
+  call("write", { path: rel, content: "二版", note: "更新" }, fullAgent);
+  assert.equal(fs.readFileSync(abs, "utf8"), "二版");
+  const del = call("delete", { path: rel, note: "删除" }, fullAgent);
+  assert.equal(fs.existsSync(abs), false);
+  // 可从变更历史恢复已删除文件
+  call("approve", call("restore", del));
+  assert.equal(fs.readFileSync(abs, "utf8"), "二版");
+  // propose 与 read 不能直接写删
+  assert.throws(() => call("write", { path: rel, content: "x" }, agent));
+  assert.throws(() => call("delete", { path: rel }, agent));
+  // 完全权限仍不能触碰受保护文件或越界目录
+  assert.throws(() => call("write", { path: "src/.env", content: "x" }, fullAgent));
+  assert.throws(() => call("write", { path: "b.txt", content: "x" }, fullAgent));
+  assert.throws(() =>
+    call("write", { path: "vault/hack.txt", content: "x" }, { ...fullAgent, workdir: "" }),
+  );
+  assert.ok(w1.id);
+});

@@ -345,7 +345,7 @@ header small {
   margin: 6px 0 22px;
 }
 .steps {
-  width: min(340px, 100%);
+  width: min(400px, 100%);
   border: 1px solid var(--line);
   border-radius: 12px;
   padding: 3px 12px;
@@ -357,10 +357,16 @@ header small {
   text-align: left;
   color: var(--blue);
   border-radius: 5px;
+  white-space: normal;
 }
 .steps b,
 .steps small {
   display: block;
+}
+.steps small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .steps b {
   color: var(--text);
@@ -673,4 +679,86 @@ textarea {
 }
 .composer .tuning .row {
   gap: 7px;
+}
+
+.stepsBox {
+  margin-bottom: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--soft);
+  padding: 6px 10px;
+  font-size: 12px;
+}
+.stepsBox summary {
+  cursor: pointer;
+  color: var(--muted);
+  user-select: none;
+}
+.stepList {
+  display: grid;
+  gap: 5px;
+  margin-top: 6px;
+}
+.stepItem {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  line-height: 1.45;
+}
+.stepDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  margin-top: 6px;
+  flex: none;
+  background: var(--blue);
+}
+.stepDot.done {
+  background: #14a372;
+}
+.stepDot.failed {
+  background: var(--red);
+}
+.stepDetail {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+  font-family: Consolas, monospace;
+  font-size: 11.5px;
+}
+.accessSelect {
+  font-size: 11.5px;
+  padding: 2px 5px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg);
+  max-width: 96px;
+}
+.accessSelect.full {
+  border-color: var(--blue);
+  color: var(--blue);
+  font-weight: 500;
+}
+.storageBox {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px;
+  margin: 10px 0 14px;
+  display: grid;
+  gap: 8px;
+}
+.driveChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.driveChip {
+  border: 1px solid var(--line);
+  background: var(--soft);
+  font-size: 12px;
+  padding: 4px 9px;
+}
+.driveChip.selected {
+  border-color: var(--blue);
+  background: var(--tint);
+  color: var(--blue);
 }

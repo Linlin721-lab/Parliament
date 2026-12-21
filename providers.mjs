@@ -185,15 +185,168 @@ async function executable(env) {
   throw Error("找不到 Codex，请安装官方 Windows 版");
 }
 
-async function launch(home, signal) {
+const clipStep = (s, n = 180) => {
+  const t = String(s || "").replace(/\s+/g, " ").trim();
+  return t.length > n ? t.slice(0, n - 1) + "…" : t;
+};
+export function parseCodexEvent(method, p) {
+  if (!p || typeof p !== "object") return null;
+  if (method === "item/started" || method === "item/completed") {
+    const item = p.item;
+    if (!item || item.type === "agentMessage" || item.type === "userMessage")
+      return null;
+    const done = method === "item/completed";
+    const rawState = String(item.status || "").toLowerCase();
+    const state =
+      /fail|err|cancel|declin/.test(rawState) ||
+      (done && typeof item.exitCode === "number" && item.exitCode !== 0) ||
+      item.success === false
+        ? "failed"
+        : done
+          ? "done"
+          : "running";
+    const id = String(item.id || item.type);
+    if (item.type === "commandExecution") {
+      const code =
+        done && typeof item.exitCode === "number"
+          ? "（退出码 " + item.exitCode + "）"
+          : "";
+      return {
+        id,
+        kind: "command",
+        title: "执行命令" + code,
+        detail: clipStep(item.command || item.cwd || ""),
+        state,
+      };
+    }
+    if (item.type === "fileChange") {
+      const names = Array.isArray(item.changes)
+        ? item.changes
+            .map((c) => c?.path || c?.file || c?.newPath || "")
+            .filter(Boolean)
+            .slice(0, 4)
+            .join("，")
+        : "";
+      return {
+        id,
+        kind: "file",
+        title: "修改文件",
+        detail: clipStep(names || "工作区变更"),
+        state,
+      };
+    }
+    if (item.type === "reasoning") {
+      const text = Array.isArray(item.summary)
+        ? item.summary.map((s) => (typeof s === "string" ? s : s?.text)).join(" ")
+        : item.summary || "";
+      return {
+        id,
+        kind: "thinking",
+        title: "深度思考",
+        detail: clipStep(text),
+        state,
+      };
+    }
+    if (item.type === "plan")
+      return {
+        id,
+        kind: "plan",
+        title: "制定计划",
+        detail: clipStep(item.text || ""),
+        state,
+      };
+    if (item.type === "mcpToolCall" || item.type === "dynamicToolCall")
+      return {
+        id,
+        kind: "tool",
+        title:
+          (item.type === "mcpToolCall" ? "MCP · " : "工具 · ") +
+          clipStep(item.tool || "调用", 40),
+        detail: clipStep(item.server || ""),
+        state,
+      };
+    if (item.type === "webSearch")
+      return {
+        id,
+        kind: "search",
+        title: "网页搜索",
+        detail: clipStep(item.query || ""),
+        state,
+      };
+    if (item.type === "imageView")
+      return {
+        id,
+        kind: "file",
+        title: "查看图片",
+        detail: clipStep(item.path || ""),
+        state,
+      };
+    if (item.type === "contextCompaction")
+      return {
+        id,
+        kind: "status",
+        title: "压缩上下文",
+        detail: "",
+        state,
+      };
+    return {
+      id,
+      kind: "tool",
+      title: "步骤 · " + clipStep(item.type, 32),
+      detail: "",
+      state,
+    };
+  }
+  if (
+    method === "item/commandExecution/outputDelta" ||
+    method === "item/fileChange/outputDelta" ||
+    method === "item/reasoning/summaryTextDelta" ||
+    method === "item/plan/delta"
+  ) {
+    const id = String(p.itemId || method);
+    const kind = method.includes("command")
+      ? "command"
+      : method.includes("fileChange")
+        ? "file"
+        : method.includes("plan")
+          ? "plan"
+          : "thinking";
+    const title =
+      kind === "command"
+        ? "执行命令"
+        : kind === "file"
+          ? "修改文件"
+          : kind === "plan"
+            ? "制定计划"
+            : "深度思考";
+    return {
+      id,
+      kind,
+      title,
+      delta: String(p.delta || ""),
+      state: "running",
+    };
+  }
+  return null;
+}
+
+async function launch(home, signal, workdir = "") {
   if (!/^[A-Z]:\\/i.test(home))
     throw Error("Codex 账号目录必须使用本地路径");
   await mkdir(home, { recursive: true });
   if ((await realpath(home)).toLowerCase() !== path.resolve(home).toLowerCase())
     throw Error("拒绝重定向的账号目录");
   const tmp = path.join(home, "temp"),
-    cwd = path.join(home, "empty");
-  for (const dir of [tmp, cwd]) await mkdir(dir, { recursive: true });
+    empty = path.join(home, "empty");
+  for (const dir of [tmp, empty]) await mkdir(dir, { recursive: true });
+  let cwd = empty;
+  if (workdir) {
+    if (!/^[A-Z]:\\/i.test(workdir)) throw Error("工作目录必须使用本地路径");
+    const resolved = path.resolve(workdir);
+    if ((await realpath(resolved)).toLowerCase() !== resolved.toLowerCase())
+      throw Error("工作目录不可为链接");
+    cwd = resolved;
+  }
   const env = {
     SystemRoot: process.env.SystemRoot,
     PATH: process.env.PATH,
@@ -220,10 +373,21 @@ async function launch(home, signal) {
 
 // A fresh process owns exactly one operation. No shared RPC ids or thread state.
 async function codex(
-  { home, signal, account, onStatus, prompt, onDelta },
+  {
+    home,
+    signal,
+    account,
+    onStatus,
+    prompt,
+    onDelta,
+    onStep,
+    fullAccess = false,
+    workspace = "",
+  },
   operation,
 ) {
-  const child = await launch(home, signal);
+  const workdir = operation === "run" && fullAccess && workspace ? workspace : "";
+  const child = await launch(home, signal, workdir);
   const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
   const stream = lines[Symbol.asyncIterator]();
   let seq = 0,
@@ -331,18 +495,33 @@ async function codex(
         limits,
       };
     }
-    const start = await rpc("thread/start", {
-      ephemeral: true,
-      isolatedDynamicTools: true,
-      dynamicTools: [],
-      baseInstructions:
-        "Respond only in text as the assigned Parliament member. You have no local tools.",
-      developerInstructions: "No command execution.",
-      sandbox: "read-only",
-      approvalPolicy: "never",
-      environments: [],
-      model: account.model || null,
-    });
+    const start = await rpc(
+      "thread/start",
+      workdir
+        ? {
+            ephemeral: false,
+            cwd: workdir,
+            baseInstructions:
+              "You are an assigned Parliament member granted full local workspace access in " +
+              workdir +
+              ". You may read/write files and run commands directly to finish the task, but never access ParliamentData or credential files. Report real changes and verification clearly.",
+            sandbox: "danger-full-access",
+            approvalPolicy: "never",
+            model: account.model || null,
+          }
+        : {
+            ephemeral: true,
+            isolatedDynamicTools: true,
+            dynamicTools: [],
+            baseInstructions:
+              "Respond only in text as the assigned Parliament member. You have no local tools.",
+            developerInstructions: "No command execution.",
+            sandbox: "read-only",
+            approvalPolicy: "never",
+            environments: [],
+            model: account.model || null,
+          },
+    );
     threadId = start.thread.id;
     const turn = await rpc("turn/start", {
       threadId,
@@ -350,11 +529,16 @@ async function codex(
       effort: account.effort || null,
     });
     turnId = turn.turn.id;
-    onStatus?.("正在生成");
+    onStatus?.(workdir ? "正在执行本地任务" : "正在生成");
     while (true) {
       const { method, params: p } = await next();
       if (p?.threadId !== threadId || (p.turnId && p.turnId !== turnId))
         continue;
+      const step = parseCodexEvent(method, p);
+      if (step) {
+        onStep?.(step);
+        if (step.state === "running" && step.title) onStatus?.(step.title);
+      }
       if (method === "item/agentMessage/delta") {
         text += p.delta;
         onDelta?.(p.delta);
@@ -388,7 +572,7 @@ async function codex(
             { usage },
           );
         }
-        return { text, usage };
+        return { text, usage, sessionId: threadId };
       }
     }
   } finally {

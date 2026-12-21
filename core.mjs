@@ -31,6 +31,66 @@ const roomDefaults = {
   seconds: 180,
   chain: true,
 };
+const knownActions = new Set([
+  "files.list",
+  "files.read",
+  "files.propose",
+  "files.write",
+  "files.delete",
+  "project.list",
+  "project.read",
+  "task",
+  "blocked",
+  "progress",
+]);
+export function extractAction(text) {
+  const trimmed = String(text || "").trim();
+  if (!trimmed) return null;
+  try {
+    const direct = JSON.parse(
+      trimmed.replace(/^`{3}(?:json)?\s*|\s*`{3}$/g, ""),
+    );
+    if (direct && typeof direct === "object" && typeof direct.action === "string")
+      return direct;
+  } catch {}
+  const blocks = [...trimmed.matchAll(/`{3}(?:json)?\s*(\{[\s\S]*?\})\s*`{3}/g)];
+  if (blocks.length === 1) {
+    try {
+      const parsed = JSON.parse(blocks[0][1]);
+      if (parsed && typeof parsed === "object" && knownActions.has(parsed.action))
+        return parsed;
+    } catch {}
+  }
+  return null;
+}
+function recordStep(x, step) {
+  if (!step || (!step.title && !step.id)) return;
+  x.steps ??= [];
+  const id = String(step.id || x.steps.length);
+  const existing = x.steps.find((s) => s.id === id);
+  if (existing) {
+    if (step.title) existing.title = step.title;
+    if (step.kind) existing.kind = step.kind;
+    if (step.state) existing.state = step.state;
+    if (step.detail) existing.detail = String(step.detail).slice(0, 260);
+    if (step.delta) {
+      const merged = (existing.detail || "") + String(step.delta);
+      existing.detail =
+        merged.length > 260 ? "…" + merged.slice(-259) : merged;
+    }
+    existing.time = now();
+  } else if (step.title) {
+    x.steps.push({
+      id,
+      kind: step.kind || "tool",
+      title: String(step.title).slice(0, 80),
+      detail: String(step.detail || step.delta || "").slice(0, 260),
+      state: step.state || "running",
+      time: now(),
+    });
+    if (x.steps.length > 40) x.steps.splice(0, x.steps.length - 40);
+  }
+}
 export function targets(text, people) {
   const clean = text.replace(
     /~~~[\s\S]*?~~~|`{3}[\s\S]*?`{3}|`[^`\n]*`|^>.*$/gm,
@@ -316,7 +376,8 @@ export function createCore({
       }
       return;
     }
-    for (const j of [...jobs]) if (j.r === r.id && !j.taskId) end(j, "已停止");
+    // Do not abort active streaming replies on user follow-up / @ mentions;
+    // same-member requests queue cleanly until the current reply finishes.
     start(r, msg, undefined, undefined, share);
   }
   function recover() {
@@ -481,7 +542,7 @@ export function createCore({
     )
       end(j, "本轮结束");
   }
-  function schedule(j, ids, depth, source, tool = "") {
+  function schedule(j, ids, depth, source, tool = "", steps = []) {
     const r = get("room", j.r);
     if (!jobs.has(j) || depth > j.rounds) return;
     for (const id of new Set(ids)) {
@@ -494,7 +555,16 @@ export function createCore({
       )
         continue;
       j.seen.add(key);
-      queue.push({ id, j, depth, source, tool, status: "排队中", draft: "" });
+      queue.push({
+        id,
+        j,
+        depth,
+        source,
+        tool,
+        status: "排队中",
+        draft: "",
+        steps: [...steps],
+      });
     }
   }
   function handoffRefs(msg) {
@@ -711,14 +781,26 @@ export function createCore({
       docs.some((d) => isHandoff(d.name, d.text)) ||
       isHandoff(context?.name, context?.text) ||
       context?.intro?.some((d) => isHandoff(d.name, d.excerpt));
-    const history = all("message", r.id, 24)
-      .reverse()
-      .filter((v) => !v.revoked)
-      .map((v) => [
-        v.author,
-        v.text.slice(-3500),
-        v.attachments?.map((a) => a.name),
-      ]);
+    const rawHistory = all("message", r.id, 24).filter((v) => !v.revoked);
+    const history = [];
+    let historyBudget = 0;
+    for (const v of rawHistory) {
+      const text =
+        v.text.length > 3600
+          ? v.text.slice(0, 2400) + "\n[中间省略]\n" + v.text.slice(-1100)
+          : v.text;
+      const entry = [v.author, text, v.attachments?.map((a) => a.name)];
+      const size = JSON.stringify(entry).length + 2;
+      if (history.length && historyBudget + size > 16000) break;
+      history.push(entry);
+      historyBudget += size;
+    }
+    history.reverse();
+    const account = get("account", m.account);
+    const nativeFull =
+      m.access === "full" &&
+      ["codex", "antigravity"].includes(account?.provider) &&
+      (r.roots.length > 0 || !!x.j.share?.root);
     return (
       [
         "你是 " +
@@ -748,22 +830,31 @@ export function createCore({
               )
               .all(r.id),
           ),
-        "如需操作仅输出一个 JSON 对象。" +
+        (nativeFull
+          ? "你已被授予工作区完全权限，可直接使用原生文件与命令工具操作绑定目录（根目录：" +
+            (r.roots[0] || x.j.share?.root) +
+            "）；如需议会协作操作也可输出一个 JSON 对象。"
+          : "如需操作仅输出一个 JSON 对象（或单独放在 ```json 代码块中）。") +
           (m.tools
             ? '任务 {"action":"task","id":"已有任务ID或省略","title":"标题","owner":"成员id","state":"进行中或待验收"}。'
             : "") +
           (m.access && m.access !== "none"
-            ? '文件 {"action":"files.list","root":0,"path":""} 或 files.read（大文件用 offset 从 0 分段读取，收到 next 后继续读取，未读完整不得提案覆盖），根目录数量 ' +
-              r.roots.length +
-              "；个人目录 " +
-              (m.workdir || "") +
-              (m.access === "propose"
-                ? " 或 files.propose 加 base(原hash或新建null),content(完整文本),note。需人类审批。"
-                : "")
+            ? r.roots.length
+              ? '文件 {"action":"files.list","root":0,"path":""} 或 files.read（大文件用 offset 从 0 分段读取，收到 next 后继续读取，未读完整不得覆盖），根目录数量 ' +
+                r.roots.length +
+                "；个人目录 " +
+                (m.workdir || "") +
+                (m.access === "full"
+                  ? '；完全权限可直接写入 {"action":"files.write","root":0,"path":"相对路径","content":"完整文本","note":"说明"} 或删除 {"action":"files.delete","root":0,"path":"相对路径","note":"说明"}（自动记录历史可撤销，也可用 files.propose 提交审批）。'
+                  : m.access === "propose"
+                    ? " 或 files.propose 加 base(原hash或新建null),content(完整文本),note。需人类审批。"
+                    : "")
+              : "已开启文件权限（" +
+                m.access +
+                "），但本群尚未在会话设置绑定共享目录；请提示用户在会话设置绑定目录。"
             : ""),
         "历史摘录 [来源消息ID,正文] " + JSON.stringify(digest),
-        "近期发言 [作者ID,正文,附件名] " +
-          JSON.stringify(history).slice(-18000),
+        "近期发言 [作者ID,正文,附件名] " + JSON.stringify(history),
         "本轮指令 " +
           (rootMessage?.text || "").slice(-3200) +
           (reply && !reply.revoked && reply.roomId === r.id
@@ -774,7 +865,7 @@ export function createCore({
         .map((s, i) =>
           s.slice(
             0,
-            [3500, 600, 2300, 3000, 3800, 1200, 1300, 1900, 12500, 4100, 20500][
+            [3500, 600, 2300, 3000, 3800, 1200, 1500, 1900, 18500, 4100, 20500][
               i
             ] || 2000,
           ),
@@ -883,8 +974,31 @@ export function createCore({
         model: c.model,
         effort: selected.encoded ? "" : c.effort,
       });
+      const fullAccess = m.access === "full";
+      const safeRoot = (candidate) => {
+        if (!candidate || !/^[A-Z]:[\\/].+/i.test(candidate)) return "";
+        try {
+          const resolved = realpathSync(candidate).toLowerCase() + "\\";
+          const dataReal = realpathSync(dir).toLowerCase() + "\\";
+          if (resolved.startsWith(dataReal) || dataReal.startsWith(resolved))
+            return "";
+          return candidate;
+        } catch {
+          return "";
+        }
+      };
+      const workspaces = fullAccess
+        ? [
+            ...(r.roots || []),
+            ...(j.share?.root ? [j.share.root] : []),
+          ].filter(safeRoot)
+        : [];
+      const workspace = workspaces[0] || "";
       const result = await provider.run({
         ...opts,
+        fullAccess,
+        workspace,
+        workspaces,
         prompt:
           promptFor(r, m, x) +
           (j.taskId
@@ -906,6 +1020,12 @@ export function createCore({
             emit();
           }
         },
+        onStep: (step) => {
+          if (!ctrl.signal.aborted) {
+            recordStep(x, step);
+            emit("stream");
+          }
+        },
       });
       if (closed) return;
       const u = result.usage || {},
@@ -924,6 +1044,7 @@ export function createCore({
         state: ctrl.signal.aborted ? "已停止" : "完成",
         usage: u,
         cost,
+        sessionId: result.sessionId || undefined,
       });
       if (ctrl.signal.aborted || !jobs.has(j)) return;
       j.spent += cost || 0;
@@ -931,7 +1052,11 @@ export function createCore({
       if (overBudget) {
         end(j, "达到预算或用量未知");
         if (result.text.trim() && result.text.trim() !== "[PASS]")
-          message(j.r, id, result.text.trim(), { callId: c.id });
+          message(j.r, id, result.text.trim(), {
+            callId: c.id,
+            steps: x.steps?.length ? x.steps : undefined,
+            sessionId: result.sessionId || undefined,
+          });
         return;
       }
       if (r.budget > 0 && j.spent >= r.budget * 0.8)
@@ -942,10 +1067,7 @@ export function createCore({
         return;
       }
       j.outputs.add(text);
-      let op;
-      try {
-        op = JSON.parse(text.replace(/^`{3}(json)?\s*|\s*`{3}$/g, ""));
-      } catch {}
+      const op = extractAction(text);
       const live = get("room", r.id);
       if (op?.action) {
         if (!ready(live, id)) return;
@@ -958,15 +1080,41 @@ export function createCore({
         if (j.taskId && op.action === "progress") {
           const note = String(op.note || "").slice(0, 500);
           report(get("task", j.taskId), "阶段进展", m.name + " 汇报 · " + note);
+          recordStep(x, {
+            id: "progress-" + c.id,
+            kind: "status",
+            title: "阶段进展",
+            detail: note,
+            state: "done",
+          });
           schedule(
             j,
             [id],
             depth,
             c.id,
             "阶段进展已记录：" + note + "。请继续完成并输出最终结果。",
+            x.steps,
           );
           return;
         }
+        const stepId = "tool-" + c.id;
+        const stepLabels = {
+          "project.list": "列出项目目录",
+          "project.read": "读取项目文件",
+          "files.list": "列出工作区目录",
+          "files.read": "读取工作区文件",
+          "files.propose": "提交文件提案",
+          "files.write": "直接写入文件",
+          "files.delete": "直接删除文件",
+          task: "更新任务",
+        };
+        recordStep(x, {
+          id: stepId,
+          kind: op.action === "task" ? "plan" : "file",
+          title: stepLabels[op.action] || op.action,
+          detail: op.path || op.title || "/",
+          state: "running",
+        });
         let feedback;
         try {
           if (["project.list", "project.read"].includes(op.action)) {
@@ -1004,7 +1152,13 @@ export function createCore({
             );
           } else {
             assert(
-              ["files.read", "files.list", "files.propose"].includes(op.action),
+              [
+                "files.read",
+                "files.list",
+                "files.propose",
+                "files.write",
+                "files.delete",
+              ].includes(op.action),
             );
             x.status = "正在操作文件";
             feedback = files(op.action, op, live, {
@@ -1016,6 +1170,13 @@ export function createCore({
           if (ctrl.signal.aborted || !jobs.has(j)) return;
           feedback = { error: e.code ? "文件读取失败" : e.message };
         }
+        recordStep(x, {
+          id: stepId,
+          state: feedback?.error ? "failed" : "done",
+          detail: feedback?.error
+            ? (op.path || "") + " · " + feedback.error
+            : op.path || op.title || "/",
+        });
         log(j.r, m.name + " · " + op.action + " " + (feedback?.error || ""));
         if (
           op.action === "files.propose" ||
@@ -1033,6 +1194,7 @@ export function createCore({
               (op.action === "task"
                 ? "任务更新 · " + feedback.title
                 : "已提交文件变更，等待审批 · " + op.path),
+            { steps: x.steps?.length ? x.steps : undefined },
           );
           if (!feedback.error && op.action === "files.propose") {
             j.proposal = true;
@@ -1060,7 +1222,13 @@ export function createCore({
               get("task", j.taskId),
               "阶段进展",
               m.name +
-                (op.action.endsWith(".list") ? " 已查看目录" : " 已读取文件") +
+                (op.action.endsWith(".list")
+                  ? " 已查看目录"
+                  : op.action === "files.write"
+                    ? " 已写入文件 " + (op.path || "")
+                    : op.action === "files.delete"
+                      ? " 已删除文件 " + (op.path || "")
+                      : " 已读取文件") +
                 "，继续处理。",
             );
           if (
@@ -1090,10 +1258,16 @@ export function createCore({
             JSON.stringify(feedback).length > 20000
               ? "文件过大，禁止覆盖"
               : JSON.stringify(feedback),
+            x.steps,
           );
         }
       } else {
-        const msg = message(j.r, id, text, { callId: c.id, taskId: j.taskId });
+        const msg = message(j.r, id, text, {
+          callId: c.id,
+          taskId: j.taskId,
+          steps: x.steps?.length ? x.steps : undefined,
+          sessionId: result.sessionId || undefined,
+        });
         if (!msg.mentions.some((k) => k !== id && k !== "me"))
           j.delivered = msg.id;
         if (live.chain && live.mode !== "静默模式") {
@@ -1167,11 +1341,13 @@ export function createCore({
       id: x.id,
       roomId: x.j.r,
       taskId: x.j.taskId,
+      running: running.get(x.id) === x,
       status:
         x.status === "排队中" && get("room", x.j.r).paused
           ? "已暂停"
           : x.status,
       draft: x.draft,
+      steps: x.steps || [],
     }));
   }
   const fetching = new Map(),
@@ -1402,9 +1578,26 @@ export function createCore({
       );
       cancelList(id);
       db.prepare("DELETE FROM records WHERE kind='account' AND id=?").run(id);
+    } else if (action === "setAccess") {
+      const m = get("member", id);
+      assert(
+        m &&
+          id !== "me" &&
+          !m.deleted &&
+          ["none", "read", "propose", "full"].includes(p.access),
+        "无效的文件权限设置",
+      );
+      if (m.access === "full" && p.access !== "full") stop(null, id);
+      const saved = patch("member", id, { access: p.access });
+      emit();
+      return saved;
     } else if (action === "member") {
       const m = get("member", id);
       assert(!m?.deleted && p.name?.trim(), "请填写昵称");
+      assert(
+        !p.access || ["none", "read", "propose", "full"].includes(p.access),
+        "无效的文件权限设置",
+      );
       const handle = (p.handle || m?.handle || uid().slice(0, 8)).trim();
       assert(
         /^[a-zA-Z0-9_-]+$/.test(handle) &&

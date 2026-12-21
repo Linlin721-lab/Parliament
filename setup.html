@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:;"
+  />
+  <title>议会 · 选择数据存储位置</title>
+  <style>
+    *{box-sizing:border-box}
+    body{margin:0;padding:24px 28px;font:14px/1.55 "Microsoft YaHei UI","Segoe UI",sans-serif;color:#1e2431;background:#f5f7fb}
+    h1{margin:0 0 6px;font-size:20px;font-weight:600}
+    p{margin:0 0 14px;color:#5f6b7d;font-size:13px}
+    .card{background:#fff;border:1px solid #e2e7f0;border-radius:12px;padding:16px;margin-bottom:14px}
+    .drives{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px;margin-top:8px}
+    .drive{text-align:left;border:1.5px solid #dce2ec;background:#fafbfd;border-radius:10px;padding:10px 12px;cursor:pointer;transition:.14s}
+    .drive:hover{border-color:#88aef6;background:#f4f8ff}
+    .drive.active{border-color:#2664df;background:#eaf2ff}
+    .drive b{display:flex;align-items:center;justify-content:space-between;font-size:14px;margin-bottom:4px}
+    .badge{font-size:11px;font-weight:500;background:#2664df;color:#fff;padding:1px 6px;border-radius:99px}
+    .bar{height:5px;border-radius:4px;background:#e5eaf2;overflow:hidden;margin:6px 0 4px}
+    .bar i{display:block;height:100%;background:#2664df}
+    .muted{color:#6a768a;font-size:12px}
+    .row{display:flex;gap:8px;align-items:center}
+    input{flex:1;min-width:0;padding:8px 10px;border:1px solid #d2d9e5;border-radius:8px;font:inherit;background:#fff}
+    button{font:inherit;border:1px solid #d2d9e5;background:#fff;color:#1e2431;border-radius:8px;padding:8px 14px;cursor:pointer}
+    button:hover{background:#f1f4f9}
+    button.primary{background:#2664df;border-color:#2664df;color:#fff}
+    button.primary:hover{background:#1b52c5}
+    button:disabled{opacity:.5;cursor:default}
+    .preview{background:#f3f6fc;border-radius:8px;padding:10px 12px;margin-top:10px;font-size:12.5px;overflow-wrap:anywhere}
+    .err{color:#c93d3d;font-size:12.5px;margin-top:8px;min-height:18px;white-space:pre-line}
+    .foot{display:flex;justify-content:flex-end;gap:10px;margin-top:16px}
+  </style>
+</head>
+<body>
+  <h1>欢迎使用议会 · 选择数据存储位置</h1>
+  <p>聊天记录、数据库、账号授权、缓存与日志均保存在所选位置的专用目录中。推荐选择剩余空间充裕的非系统盘。</p>
+  <div class="card">
+    <div class="muted">快速选择磁盘（点击自动填入根目录）</div>
+    <div id="drives" class="drives"></div>
+  </div>
+  <div class="card">
+    <div class="muted" style="margin-bottom:6px">存储父目录（程序将在其下创建专用子目录）</div>
+    <div class="row">
+      <input id="parent" placeholder="例如 D:\ 或 E:\Parliament" />
+      <button id="browse" type="button">浏览文件夹…</button>
+    </div>
+    <div id="preview" class="preview">正在读取磁盘信息…</div>
+    <div id="error" class="err" role="alert"></div>
+  </div>
+  <div class="foot">
+    <button id="cancel" type="button">取消并退出</button>
+    <button id="confirm" class="primary" type="button" disabled>确认位置并启动</button>
+  </div>
+  <script src="setup.js"></script>
+</body>
+</html>

@@ -13,59 +13,27 @@ import {
 } from "electron";
 import path from "node:path";
 import fs from "node:fs";
-import { execFileSync } from "node:child_process";
+import os from "node:os";
 import { pathToFileURL } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import * as provider from "./providers.mjs";
 import { createCore } from "./core.mjs";
 import {
-  resolveStorage,
+  storageFolderName,
+  listDrives,
+  validateParent,
+  prepareStorageDir,
+  inspectStorage,
+  migrateStorage,
   savedParent,
   remember,
-  pickParent,
 } from "./storage.mjs";
 const base = import.meta.dirname;
 const test = process.argv.includes("--parliament-test");
-function setupStorage() {
-  const override = process.env.PARLIAMENT_STORAGE_ROOT;
-  const choice = resolveStorage({
-    override,
-    saved: override ? "" : savedParent(),
-    pick: pickParent,
-    legacy: ["D:\\", path.dirname(process.execPath)],
-  });
-  if (!choice) process.exit(0);
-  const { dir, parent, persist } = choice;
-  if (
-    app.isPackaged &&
-    (dir.toLowerCase() + "\\").startsWith(
-      path.dirname(process.execPath).toLowerCase() + "\\",
-    )
-  )
-    throw Error("请在程序安装目录外选择数据位置，以便升级时保留数据。");
-  fs.mkdirSync(dir, { recursive: true });
-  if (fs.realpathSync.native(dir).toLowerCase() !== dir.toLowerCase())
-    throw Error("数据目录不可为链接");
-  const sid = execFileSync(
-    path.join(process.env.SystemRoot, "System32", "whoami.exe"),
-    ["/user", "/fo", "csv", "/nh"],
-    { encoding: "utf8", windowsHide: true },
-  ).match(/S-1-[\d-]+/)[0];
-  execFileSync(
-    path.join(process.env.SystemRoot, "System32", "icacls.exe"),
-    [
-      dir,
-      "/inheritance:r",
-      "/grant:r",
-      "*" + sid + ":(OI)(CI)F",
-      "*S-1-5-18:(OI)(CI)F",
-    ],
-    { windowsHide: true },
-  );
-  if (persist) remember(parent);
-  return dir;
-}
-function storagePath() {
+const setupTest = process.argv.includes("--parliament-setup-test");
+const execDir = app.isPackaged ? path.dirname(process.execPath) : "";
+function resolveInitialStorage() {
+  if (setupTest) return null;
   if (test)
     return path.resolve(
       ".cache",
@@ -77,7 +45,22 @@ function storagePath() {
       ),
     );
   try {
-    return setupStorage();
+    const override = process.env.PARLIAMENT_STORAGE_ROOT;
+    const status = inspectStorage({
+      override,
+      saved: override ? "" : savedParent(),
+      legacy: ["D:\\", path.dirname(process.execPath)],
+    });
+    if (!status.ready) return null;
+    const { dir, parent, persist } = status.choice;
+    if (
+      execDir &&
+      (dir.toLowerCase() + "\\").startsWith(execDir.toLowerCase() + "\\")
+    )
+      throw Error("请在程序安装目录外选择数据位置，以便升级时保留数据。");
+    prepareStorageDir(dir);
+    if (persist) remember(parent);
+    return dir;
   } catch (error) {
     dialog.showErrorBox(
       "议会 · 数据目录不可用",
@@ -88,10 +71,14 @@ function storagePath() {
     process.exit(1);
   }
 }
-const dir = storagePath();
-const defaultFolder = path.dirname(dir);
+const dir = resolveInitialStorage();
+const setupTempDir = dir
+  ? ""
+  : path.join(os.tmpdir(), "parliament-setup-" + process.pid);
+const runtimeRoot = dir || setupTempDir;
+const defaultFolder = dir ? path.dirname(dir) : "D:\\";
 for (const k of ["userData", "sessionData", "temp", "crashDumps", "logs"]) {
-  const folder = path.join(dir, k);
+  const folder = path.join(runtimeRoot, k);
   fs.mkdirSync(folder, { recursive: true });
   app.setPath(k, folder);
 }
@@ -106,6 +93,7 @@ let win,
   remote,
   generation = 0;
 const home = path.join(base, "web", "index.html"),
+  setupPage = path.join(base, "web", "setup.html"),
   icon = path.join(base, "icon.png");
 let fullRefresh = false;
 const emit = (kind) => {
@@ -126,6 +114,54 @@ function show() {
 async function handle(e, action, p = {}) {
   if (e.senderFrame.url !== pathToFileURL(home).href) throw Error("来源无效");
   if (action === "dataPath") return dir;
+  if (action === "storageInfo") {
+    return {
+      dir,
+      parent: defaultFolder,
+      folderName: storageFolderName,
+      drives: listDrives(),
+      override: !!process.env.PARLIAMENT_STORAGE_ROOT,
+    };
+  }
+  if (action === "pickStorageParent") {
+    const start =
+      typeof p.defaultPath === "string" && fs.existsSync(p.defaultPath)
+        ? p.defaultPath
+        : defaultFolder;
+    return (
+      await dialog.showOpenDialog(win, {
+        title: "选择数据存储父目录（程序将在其下建立专用子目录）",
+        properties: ["openDirectory", "createDirectory"],
+        defaultPath: start,
+      })
+    ).filePaths[0];
+  }
+  if (action === "switchStorage") {
+    if (process.env.PARLIAMENT_STORAGE_ROOT)
+      throw Error(
+        "当前由环境变量 PARLIAMENT_STORAGE_ROOT 临时指定目录，请先清除该环境变量后再切换。",
+      );
+    if (test) throw Error("测试模式下不支持切换数据目录");
+    const mode = p.mode === "fresh" ? "fresh" : "copy";
+    generation++;
+    remote?.close();
+    remote = null;
+    core.stop();
+    const res = migrateStorage({
+      fromDir: dir,
+      toParent: p.parent,
+      mode,
+      db: core.db,
+      execDir,
+      persist: true,
+      secure: true,
+    });
+    setTimeout(() => {
+      app.relaunch();
+      app.quit();
+    }, 150);
+    return res;
+  }
   if (action === "export") {
     const file = (
       await dialog.showSaveDialog(win, {
@@ -261,6 +297,104 @@ else {
   });
   app.on("will-quit", () => core?.db.close());
   app.whenReady().then(async () => {
+    if (!dir) {
+      Menu.setApplicationMenu(null);
+      const cleanupSetup = () => {
+        try {
+          if (setupTempDir)
+            fs.rmSync(setupTempDir, { recursive: true, force: true });
+        } catch {}
+      };
+      const setupWin = new BrowserWindow({
+        width: 660,
+        height: 590,
+        minWidth: 560,
+        minHeight: 500,
+        resizable: true,
+        icon,
+        backgroundColor: "#f5f7fb",
+        webPreferences: {
+          preload: path.join(base, "setup-preload.cjs"),
+          sandbox: true,
+          contextIsolation: true,
+          nodeIntegration: false,
+        },
+      });
+      win = setupWin;
+      setupWin.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+      setupWin.webContents.on("will-navigate", (e) => e.preventDefault());
+      const checkSetupSender = (e) => {
+        if (e.senderFrame.url !== pathToFileURL(setupPage).href)
+          throw Error("来源无效");
+      };
+      ipcMain.handle("setup:info", (e) => {
+        checkSetupSender(e);
+        return { drives: listDrives(), folderName: storageFolderName };
+      });
+      ipcMain.handle("setup:browse", async (e, current) => {
+        checkSetupSender(e);
+        const start =
+          typeof current === "string" && fs.existsSync(current) ? current : "D:\\";
+        return (
+          await dialog.showOpenDialog(setupWin, {
+            title: "选择数据存储父目录",
+            properties: ["openDirectory", "createDirectory"],
+            defaultPath: start,
+          })
+        ).filePaths[0];
+      });
+      ipcMain.handle("setup:preview", (e, parent) => {
+        checkSetupSender(e);
+        try {
+          return {
+            ok: true,
+            ...validateParent(parent, {
+              execDir,
+              allowExistingDb: true,
+              checkWritable: true,
+            }),
+          };
+        } catch (err) {
+          return { ok: false, error: err.message };
+        }
+      });
+      ipcMain.handle("setup:confirm", (e, parent) => {
+        checkSetupSender(e);
+        try {
+          const info = validateParent(parent, {
+            execDir,
+            allowExistingDb: true,
+            checkWritable: true,
+          });
+          if (setupTest) return { ok: true, dryRun: true, ...info };
+          prepareStorageDir(info.dir);
+          remember(info.parent);
+          quitting = true;
+          setupWin.destroy();
+          cleanupSetup();
+          app.relaunch();
+          app.exit(0);
+          return { ok: true };
+        } catch (err) {
+          return { ok: false, error: err.message };
+        }
+      });
+      ipcMain.handle("setup:cancel", (e) => {
+        checkSetupSender(e);
+        quitting = true;
+        setupWin.destroy();
+        cleanupSetup();
+        app.exit(0);
+      });
+      setupWin.on("closed", () => {
+        if (!quitting) {
+          cleanupSetup();
+          app.exit(0);
+        }
+      });
+      await setupWin.loadFile(setupPage);
+      return;
+    }
     const restore = path.join(dir, "restore.db");
     if (fs.existsSync(restore)) {
       const db = path.join(dir, "parliament.db");

@@ -46,3 +46,48 @@ test("never take over unrelated folders", () => {
     /同名非空/,
   );
 });
+
+import { DatabaseSync } from "node:sqlite";
+import {
+  listDrives,
+  validateParent,
+  inspectStorage,
+  migrateStorage,
+} from "./storage.mjs";
+test("drives discovery, setup inspection and safe copy migration", (t) => {
+  const drives = listDrives();
+  assert.ok(drives.length >= 1);
+  assert.equal(drives.filter((d) => d.recommended).length, 1);
+  assert.equal(inspectStorage({ override: "", saved: "", legacy: [], exists: () => false }).ready, false);
+  fs.mkdirSync(".cache", { recursive: true });
+  const tmp = fs.mkdtempSync(path.resolve(".cache", "migrate-"));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const srcParent = path.join(tmp, "old"),
+    dstParent = path.join(tmp, "new"),
+    installDir = path.join(tmp, "app");
+  fs.mkdirSync(path.join(srcParent, "ParliamentPreviewData", "accounts"), { recursive: true });
+  fs.mkdirSync(dstParent, { recursive: true });
+  fs.mkdirSync(installDir, { recursive: true });
+  assert.throws(
+    () => validateParent(installDir, { execDir: installDir }),
+    /安装目录外/,
+  );
+  const srcDir = path.join(srcParent, "ParliamentPreviewData");
+  fs.writeFileSync(path.join(srcDir, "accounts", "marker.txt"), "ok");
+  const db = new DatabaseSync(path.join(srcDir, "parliament.db"));
+  db.exec("CREATE TABLE records(id TEXT PRIMARY KEY); INSERT INTO records VALUES('r1')");
+  const res = migrateStorage({
+    fromDir: srcDir,
+    toParent: dstParent,
+    mode: "copy",
+    db,
+    persist: false,
+    secure: false,
+  });
+  db.close();
+  assert.equal(fs.existsSync(path.join(srcDir, "parliament.db")), true);
+  assert.equal(fs.readFileSync(path.join(res.dir, "accounts", "marker.txt"), "utf8"), "ok");
+  const dstDb = new DatabaseSync(path.join(res.dir, "parliament.db"), { readOnly: true });
+  assert.equal(dstDb.prepare("SELECT id FROM records").get().id, "r1");
+  dstDb.close();
+});

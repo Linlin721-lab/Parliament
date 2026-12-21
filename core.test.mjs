@@ -123,12 +123,23 @@ test("模拟供应商 · 双账号并行，单独停止、全体停止、迟到�
   assert.equal(requests.length, 2);
   assert.ok(s.calls.every((c) => c.state === "已停止"));
 });
-test("模拟供应商 · 暂停不打断在途，恢复后读取交接，用户插话终止旧轮次", async (t) => {
+test("模拟供应商 · 暂停不打断在途，流式输出被@不截断，同人排队接续、异人并行", async (t) => {
   const { call, state, roomId, provider, requests, send, idle } = await team(t);
   const gate = Promise.withResolvers(),
-    late = Promise.withResolvers();
-  provider.respond = async (_, n) =>
-    n === 1 ? gate.promise : n === 2 ? late.promise : output("已改方向");
+    second = Promise.withResolvers(),
+    third = Promise.withResolvers();
+  provider.respond = async ({ onDelta }, n) => {
+    if (n === 1) {
+      onDelta("第一段");
+      return gate.promise;
+    }
+    if (n === 2) {
+      onDelta("第二段");
+      return second.promise;
+    }
+    if (n === 3) return third.promise;
+    return output("接续完成");
+  };
   await send("@bot0 旧方案");
   await call("pause", { roomId, paused: true });
   gate.resolve(output("@bot1 接棒"));
@@ -139,14 +150,20 @@ test("模拟供应商 · 暂停不打断在途，恢复后读取交接，用户�
   await call("pause", { roomId, paused: false });
   assert.equal(requests.length, 2);
   assert.match(requests[1].prompt, /接棒/);
-  await send("@bot0 新方案");
-  assert.equal(requests[1].signal.aborted, true);
-  late.resolve(output("忽略此回复"));
+  // bot1 正在流式输出时，用户发新消息 @bot0（异人）和 @bot1（同人）都不截断 bot1
+  await send("@bot0 并行插话");
+  assert.equal(requests[1].signal.aborted, false);
+  assert.equal(requests.length, 3);
+  await send("@bot1 追问一下");
+  assert.equal(requests[1].signal.aborted, false);
+  second.resolve(output("bot1完整输出"));
+  third.resolve(output("bot0并行回复"));
   const s = await idle();
-  assert.deepEqual(
-    s.messages.map((m) => m.text),
-    ["@bot0 旧方案", "@bot1 接棒", "@bot0 新方案", "已改方向"],
-  );
+  assert.equal(requests.length, 4);
+  assert.match(requests[3].prompt, /bot1完整输出/);
+  assert.match(requests[3].prompt, /追问一下/);
+  assert.ok(s.messages.some((m) => m.text === "bot1完整输出"));
+  assert.ok(s.messages.some((m) => m.text === "接续完成"));
 });
 test("模拟供应商 · 8 成员恶意广播，调用上限、并发限制、去重与深度", async (t) => {
   const { provider, requests, send, idle, configure } = await team(t, 8);
@@ -766,4 +783,60 @@ test("项目交接拒绝覆盖非文本和硬链接，失败时不丢会话进�
   linkSync(file, alias);
   assert.throws(() => appendJournal(memo, {}, "D:/ParliamentData"));
   assert.equal(readFileSync(alias, "utf8"), "手写内容");
+});
+
+test("完全权限直写/删除、代码块工具提取、实时进度流与长上下文不截断最新尾部", async (t) => {
+  const { call, state, roomId, ids, provider, requests, send, idle, configure } =
+    await team(t);
+  const root = mkdtempSync(path.resolve(".cache", "full-proj-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const fs = await import("node:fs");
+  await configure({ roots: [root], calls: 8, rounds: 4 });
+  await call("setAccess", { id: ids[0], access: "full" });
+  const gate = Promise.withResolvers();
+  provider.respond = async ({ fullAccess, workspace, onStep }, n) => {
+    if (n === 1) {
+      assert.equal(fullAccess, true);
+      assert.equal(workspace, root);
+      onStep?.({
+        id: "cmd1",
+        kind: "command",
+        title: "执行命令",
+        detail: "npm test",
+        state: "running",
+      });
+      await gate.promise;
+      onStep?.({
+        id: "cmd1",
+        kind: "command",
+        title: "执行命令（退出码 0）",
+        detail: "npm test",
+        state: "done",
+      });
+      return output(
+        '好的，我直接写入文件：\n```json\n{"action":"files.write","root":0,"path":"hello.txt","content":"直写内容888","note":"测试直写"}\n```',
+      );
+    }
+    return output("已完成直写并验证");
+  };
+  await send("@bot0 帮我写文件");
+  const mid = await state(roomId);
+  assert.equal(mid.active[0].steps[0].title, "执行命令");
+  gate.resolve();
+  const s1 = await idle();
+  assert.equal(fs.readFileSync(path.join(root, "hello.txt"), "utf8"), "直写内容888");
+  const writeStep = s1.messages.at(-1).steps.find((x) => x.title.includes("直接写入文件"));
+  assert.ok(writeStep);
+  assert.equal(writeStep.state, "done");
+  // 验证长历史消息不再把最新一条回复的结尾砍掉
+  provider.respond = (_, n) =>
+    output("段落" + n + "：" + "甲".repeat(3200) + "尾部标记_" + n);
+  for (let i = 0; i < 5; i++) {
+    await send("@bot1 生成长回复 " + i);
+    await idle();
+  }
+  await send("@bot0 检查上一条结尾");
+  await idle();
+  const lastPrompt = requests.at(-1).prompt;
+  assert.match(lastPrompt, /尾部标记_7/);
 });

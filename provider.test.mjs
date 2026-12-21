@@ -114,3 +114,27 @@ test(
       });
   },
 );
+
+import { parseCodexEvent } from "./providers.mjs";
+test("Codex 实时过程事件解析：命令、文件修改与增量输出", () => {
+  const s1 = parseCodexEvent("item/started", {
+    item: { id: "c1", type: "commandExecution", command: "npm test", status: "inProgress" },
+  });
+  assert.equal(s1.kind, "command");
+  assert.equal(s1.state, "running");
+  const s2 = parseCodexEvent("item/completed", {
+    item: { id: "c1", type: "commandExecution", command: "npm test", exitCode: 0, status: "completed" },
+  });
+  assert.equal(s2.state, "done");
+  assert.match(s2.title, /0/);
+  const f1 = parseCodexEvent("item/completed", {
+    item: { id: "f1", type: "fileChange", changes: [{ path: "core.mjs" }], status: "completed" },
+  });
+  assert.equal(f1.kind, "file");
+  assert.match(f1.detail, /core\.mjs/);
+  const d1 = parseCodexEvent("item/commandExecution/outputDelta", {
+    itemId: "c1",
+    delta: "42 pass",
+  });
+  assert.equal(d1.delta, "42 pass");
+});

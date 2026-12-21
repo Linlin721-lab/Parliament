@@ -379,8 +379,8 @@ export default function Usage({ room, state }) {
       <p className="puHint">
         当前统计基于最近 {calls.length.toLocaleString()} 条调用（上限
         10,000）。输入含缓存读取。* 仅合计已知部分，—
-        表示无适用记录。人民币估算按账号配置的每百万 Token 单价计算。Codex
-        为订阅等效值，API 实际账单与订阅剩余额度均不从此处推算。
+        表示无适用记录。人民币估算按账号配置的每百万 Token 单价计算。Codex 与
+        Antigravity 为订阅等效值，API 实际账单与订阅剩余额度均不从此处推算。
       </p>
     </div>
   );

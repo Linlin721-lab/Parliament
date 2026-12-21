@@ -30,6 +30,8 @@ await build({
   define: { "process.env.NODE_ENV": '"production"' },
 });
 fs.copyFileSync("index.html", "web/index.html");
+fs.copyFileSync("setup.html", "web/setup.html");
+fs.copyFileSync("setup.js", "web/setup.js");
 
 for (let y = 0; y < 256; y++)
   for (let x = 0; x < 256; x++) {

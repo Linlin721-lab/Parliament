@@ -5,6 +5,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { diffLines } from "diff";
 
 const limit = 256 * 1024;
+const fullLimit = 2 * 1024 * 1024;
 const hash = (str) =>
   str === null ? null : createHash("sha256").update(str).digest("hex");
 const check = (ok, why) => {
@@ -44,10 +45,15 @@ export function inspect(file) {
     );
   return st;
 }
-function snapshot(file) {
+function snapshot(file, maxSize = limit) {
   const st = inspect(file);
   if (!st) return null;
-  check(st.isFile() && st.size <= limit, "仅支持 256 KiB 以内的文本文件");
+  check(
+    st.isFile() && st.size <= maxSize,
+    maxSize === limit
+      ? "仅支持 256 KiB 以内的文本文件"
+      : "仅支持 2 MiB 以内的文本文件",
+  );
   const buf = fs.readFileSync(file);
   check(isUtf8(buf) && !buf.includes(0), "仅支持 UTF-8 文本");
   return buf.toString();
@@ -66,14 +72,17 @@ export function initFiles(db, dataDir) {
   function dispatch(action, p, room, actor) {
     check(room?.id && Array.isArray(room.roots), "请选择群工作区");
     const human = actor === null;
+    const isFull = !human && actor?.access === "full";
     if (!human) {
       check(
-        actor?.id && ["propose", "read"].includes(actor.access),
+        actor?.id && ["full", "propose", "read"].includes(actor.access),
         "无文件权限",
       );
       check(
         ["files.list", "files.read"].includes(action) ||
-          (action === "files.propose" && actor.access === "propose"),
+          (action === "files.propose" &&
+            ["propose", "full"].includes(actor.access)) ||
+          (["files.write", "files.delete"].includes(action) && isFull),
         "无操作权限",
       );
     }
@@ -86,9 +95,13 @@ export function initFiles(db, dataDir) {
         )
         .all(room.id, Number.isSafeInteger(p.offset) ? p.offset : 0);
     }
-    const direct = ["files.list", "files.read", "files.propose"].includes(
-      action,
-    );
+    const direct = [
+      "files.list",
+      "files.read",
+      "files.propose",
+      "files.write",
+      "files.delete",
+    ].includes(action);
     const item = direct
       ? null
       : db
@@ -187,16 +200,17 @@ export function initFiles(db, dataDir) {
       };
     }
     check(names.length > scope.length, "请选择文件");
-    const prev = snapshot(file);
+    const maxSize = isFull || human ? fullLimit : limit;
+    const prev = snapshot(file, maxSize);
     if (action === "files.read") {
       check(prev !== null, "文件不存在");
       return { content: prev, hash: hash(prev) };
     }
-    const propose = (next, note) => {
+    const propose = (next, note, initialState = "pending") => {
       check(prev !== next, "文件内容未变化");
       const id = randomUUID();
       db.prepare(
-        "INSERT INTO file_changes VALUES(?,?,?,?,?,?,?,'pending',?,?,NULL)",
+        "INSERT INTO file_changes VALUES(?,?,?,?,?,?,?, ?,?,?,NULL)",
       ).run(
         id,
         room.id,
@@ -205,10 +219,53 @@ export function initFiles(db, dataDir) {
         actor?.id ?? null,
         String(note ?? "").slice(0, 400),
         Date.now(),
+        initialState,
         prev,
         next,
       );
       return { id };
+    };
+    const commitWrite = (id, expectedPrev, nextValue) => {
+      const conflict = () => {
+        update.run("conflict", Date.now(), id);
+        throw Error("文件版本冲突，未覆盖。请重新读取并提交");
+      };
+      if (prev !== expectedPrev) conflict();
+      update.run("writing", Date.now(), id);
+      let temp;
+      try {
+        walk(true);
+        if (nextValue !== null) {
+          const candidate = path.join(
+            path.dirname(file),
+            ".parliament-" + randomUUID() + ".tmp",
+          );
+          const fd = fs.openSync(candidate, "wx");
+          temp = candidate;
+          try {
+            fs.writeFileSync(fd, nextValue);
+            fs.fsyncSync(fd);
+          } finally {
+            fs.closeSync(fd);
+          }
+        }
+        if (snapshot(file, maxSize) !== prev) conflict();
+        if (nextValue === null) fs.unlinkSync(file);
+        else if (prev === null) fs.linkSync(temp, file);
+        else {
+          fs.renameSync(temp, file);
+          temp = undefined;
+        }
+        update.run("applied", Date.now(), id);
+        return { id, path: rel, hash: hash(nextValue) };
+      } catch (err) {
+        db.prepare(
+          "UPDATE file_changes SET state='interrupted' WHERE id=? AND state='writing'",
+        ).run(id);
+        throw err;
+      } finally {
+        if (temp) fs.unlinkSync(temp);
+      }
     };
     if (action === "files.propose") {
       check(
@@ -221,6 +278,28 @@ export function initFiles(db, dataDir) {
       check(hash(prev) === p.base, "文件版本冲突，请重新读取");
       return propose(p.content, p.note);
     }
+    if (action === "files.write") {
+      check(
+        typeof p.content === "string" &&
+          p.content.isWellFormed() &&
+          !p.content.includes("\0") &&
+          Buffer.byteLength(p.content) <= maxSize,
+        "只允许 2 MiB 以内的 UTF-8 文本",
+      );
+      if (p.base !== undefined)
+        check(hash(prev) === p.base, "文件版本冲突，请重新读取");
+      if (prev === p.content)
+        return { id: null, path: rel, hash: hash(prev), unchanged: true };
+      const { id } = propose(p.content, p.note || "完全权限直接写入");
+      return commitWrite(id, prev, p.content);
+    }
+    if (action === "files.delete") {
+      check(prev !== null, "文件不存在");
+      if (p.base !== undefined)
+        check(hash(prev) === p.base, "文件版本冲突，请重新读取");
+      const { id } = propose(null, p.note || "完全权限直接删除");
+      return commitWrite(id, prev, null);
+    }
     if (action === "files.restore") {
       check(["applied", "interrupted"].includes(item.state), "无法恢复该版本");
       return propose(
@@ -232,46 +311,7 @@ export function initFiles(db, dataDir) {
       action === "files.approve" && item.state === "pending",
       "操作无效或提案已处理",
     );
-    const conflict = () => {
-      update.run("conflict", Date.now(), item.id);
-      throw Error("文件版本冲突，未覆盖。请重新读取并提交");
-    };
-    if (prev !== item.prev) conflict();
-    update.run("writing", Date.now(), item.id);
-    let temp;
-    try {
-      walk(true);
-      if (item.next !== null) {
-        const candidate = path.join(
-          path.dirname(file),
-          ".parliament-" + randomUUID() + ".tmp",
-        );
-        const fd = fs.openSync(candidate, "wx");
-        temp = candidate;
-        try {
-          fs.writeFileSync(fd, item.next);
-          fs.fsyncSync(fd);
-        } finally {
-          fs.closeSync(fd);
-        }
-      }
-      if (snapshot(file) !== prev) conflict();
-      if (item.next === null) fs.unlinkSync(file);
-      else if (prev === null) fs.linkSync(temp, file);
-      else {
-        fs.renameSync(temp, file);
-        temp = undefined;
-      }
-      update.run("applied", Date.now(), item.id);
-      return { id: item.id };
-    } catch (err) {
-      db.prepare(
-        "UPDATE file_changes SET state='interrupted' WHERE id=? AND state='writing'",
-      ).run(item.id);
-      throw err;
-    } finally {
-      if (temp) fs.unlinkSync(temp);
-    }
+    return commitWrite(item.id, item.prev, item.next);
   }
   return (action, p, room, actor) => {
     try {
