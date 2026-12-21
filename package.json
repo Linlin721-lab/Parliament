@@ -1,0 +1,85 @@
+{
+  "name": "parliament-desktop",
+  "productName": "Parliament",
+  "version": "0.1.12",
+  "private": true,
+  "main": "main.mjs",
+  "scripts": {
+    "build": "node build.mjs",
+    "start": "npm run build && electron .",
+    "test": "node --test *.test.mjs",
+    "pack": "npm run build && electron-builder --win nsis"
+  },
+  "build": {
+    "appId": "local.parliament.desktop",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "web/**",
+      "main.mjs",
+      "preload.cjs",
+      "core.mjs",
+      "files.mjs",
+      "providers.mjs",
+      "cam.mjs",
+      "agy.mjs",
+      "tuning.mjs",
+      "orders.mjs",
+      "handoff.mjs",
+      "project-read.mjs",
+      "path-text.mjs",
+      "reader.mjs",
+      "alerts.mjs",
+      "remote.mjs",
+      "icon.png"
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "icon.ico",
+      "signExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "include": "installer.nsh",
+      "perMachine": false,
+      "installerIcon": "icon.ico",
+      "uninstallerIcon": "icon.ico",
+      "createDesktopShortcut": false,
+      "createStartMenuShortcut": false,
+      "runAfterFinish": false
+    },
+    "electronDist": "node_modules/electron/dist"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
+    "highlight.js": "^11.13.0",
+    "katex": "^0.19.1",
+    "lucide-react": "^1.94.0",
+    "pinyin-pro": "^3.29.5",
+    "playwright-core": "^1.66.1",
+    "png-to-ico": "^3.0.2",
+    "pngjs": "^7.0.0",
+    "prettier": "^3.10.3",
+    "qrcode": "^1.5.4",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-markdown": "^10.1.0",
+    "rehype-highlight": "^7.0.2",
+    "rehype-katex": "^7.0.1",
+    "remark-gfm": "^4.0.1",
+    "remark-math": "^6.0.0"
+  },
+  "dependencies": {
+    "diff": "^9.0.0",
+    "fflate": "^0.8.4",
+    "saxes": "^6.0.0",
+    "selfsigned": "^5.5.0",
+    "unpdf": "^3.1.0"
+  },
+  "description": "本地多 AI 即时通讯与任务协作",
+  "author": "Parliament"
+}

@@ -1,0 +1,479 @@
+import { tuning, catalog } from "./tuning.mjs";
+import React, { useState } from "react";
+import {
+  Plus,
+  Pencil,
+  Trash2,
+  Clipboard,
+  CheckCircle2,
+  AlertCircle,
+  ArrowLeft,
+} from "lucide-react";
+
+export function ModelField({
+  account,
+  value = "",
+  onChange,
+  placeholder,
+  ...props
+}) {
+  const [manual, setManual] = useState(false);
+  const selection = tuning(account, { model: value });
+  const items = selection.items;
+  if (!items.length)
+    return (
+      <input
+        {...props}
+        value={value}
+        onChange={onChange}
+        placeholder={placeholder}
+      />
+    );
+  if (manual)
+    return (
+      <span className="row grow" style={{ minWidth: 0 }}>
+        <input
+          {...props}
+          value={value}
+          onChange={onChange}
+          placeholder={placeholder}
+        />
+        <button type="button" onClick={() => setManual(false)}>
+          列表
+        </button>
+      </span>
+    );
+  return (
+    <select
+      {...props}
+      style={{ ...props.style, minWidth: 0, maxWidth: "100%" }}
+      value={selection.id}
+      onChange={(e) =>
+        e.target.value === ":manual" ? setManual(true) : onChange(e)
+      }
+    >
+      <option value="">{placeholder || "默认"}</option>
+      {value && !items.some((m) => m.id === selection.id) && (
+        <option value={value}>{value} · 当前设置</option>
+      )}
+      {items.map((m) => (
+        <option key={m.id} value={m.id}>
+          {m.name || m.id}
+        </option>
+      ))}
+      <option value=":manual">手动输入模型 ID…</option>
+    </select>
+  );
+}
+export function Effort({ account, layer, parents = [], ...props }) {
+  const current = tuning(account, layer, ...parents);
+  const inherited = tuning(account, { model: layer.model }, ...parents);
+  const value = current.levels.includes(layer.effort) ? layer.effort : "";
+  return (
+    <select {...props} disabled={!current.levels.length} value={value}>
+      <option value="">
+        {!current.levels.length
+          ? "自动"
+          : inherited.effort
+            ? "默认 · " + inherited.effort
+            : "默认"}
+      </option>
+      {current.levels.map((x) => (
+        <option key={x}>{x}</option>
+      ))}
+    </select>
+  );
+}
+const providers = {
+  codex: [
+    "Codex",
+    "由 Codex 选择",
+    ["low", "medium", "high", "xhigh"],
+    "使用独立 ChatGPT 登录。保存后点「登录」，分别在两个浏览器配置文件中授权 A、B。",
+  ],
+  antigravity: [
+    "Antigravity · 订阅",
+    "由 Antigravity 选择",
+    ["low", "medium", "high", "xhigh"],
+    "使用本机 CLI 当前账号，切换登录会影响所有绑定成员。已有登录点「检测」，否则点「登录」，在浏览器选择已有订阅的个人 Google 账号。请保持额外付费和自动充值关闭。无需 API Key。",
+  ],
+  google: [
+    "Google Gemini",
+    "gemini-3.5-flash-lite",
+    ["minimal", "low", "medium", "high"],
+    "需要 Gemini Developer API 文本生成模型（LLM）的 Key。请勿填写 TTS 语音模型。API 项目独立计费，无法直接使用 Google AI Pro 订阅。",
+  ],
+  deepseek: [
+    "DeepSeek",
+    "deepseek-flash",
+    ["none", "low", "high", "max"],
+    "使用 DeepSeek 开放平台 API Key。检测仅读取可用模型，实际生成按平台价格计费。",
+  ],
+};
+const grid = { display: "grid", gap: 12 };
+const date = (x) =>
+  new Date(x).toLocaleString("zh-CN", {
+    month: "numeric",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+function Quotas({ windows }) {
+  if (!windows?.length) return <span className="muted">额度未知</span>;
+  return (
+    <div style={{ ...grid, gap: 4 }}>
+      {windows.map(({ usedPercent, windowDurationMins: m, resetsAt }, i) => (
+        <div className="row" key={i}>
+          <span>
+            {!m
+              ? "周期未知"
+              : m % 1440 === 0
+                ? m / 1440 + " 天"
+                : m % 60 === 0
+                  ? m / 60 + " 小时"
+                  : m + " 分钟"}
+          </span>
+          {usedPercent != null ? (
+            <>
+              <progress
+                max={100}
+                value={usedPercent}
+                style={{ width: 96, accentColor: "var(--blue)" }}
+              />
+              已用 {usedPercent}%
+            </>
+          ) : (
+            "额度未知"
+          )}
+          <span className="muted">
+            {resetsAt ? date(resetsAt * 1000) + " 重置" : "重置时间未知"}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export default function Accounts({ state, call }) {
+  const [draft, set] = useState(null),
+    [busy, setBusy] = useState(false),
+    [deleting, remove] = useState(null),
+    [copied, copy] = useState("");
+  const act = (action, id) => call(action, { id }).catch(() => {});
+  if (draft) {
+    const { provider, id, hasKey } = draft,
+      subscription = ["codex", "antigravity"].includes(provider);
+    const [, model, efforts, hint] = providers[provider];
+    const bind = (k) => ({
+      style: { width: "100%", minWidth: 0 },
+      value: draft[k] ?? "",
+      onChange: (e) => set({ ...draft, [k]: e.target.value }),
+    });
+    async function submit(e) {
+      e.preventDefault();
+      if (busy) return;
+      setBusy(true);
+      const payload = {
+        id,
+        provider,
+        name: draft.name.trim(),
+        model: draft.model?.trim() || "",
+        effort: draft.effort || "",
+        key: subscription ? "" : draft.key?.trim(),
+      };
+      for (const k of ["inputPrice", "outputPrice", "cachePrice"])
+        payload[k] = Number(draft[k]) || null;
+      try {
+        await call("account", payload);
+        set(null);
+      } catch {
+      } finally {
+        setBusy(false);
+      }
+    }
+    return (
+      <form onSubmit={submit} style={grid}>
+        <div className="row">
+          <button type="button" onClick={() => set(null)}>
+            <ArrowLeft size={16} /> 返回
+          </button>
+          <strong>{id ? "编辑账号" : "添加账号"}</strong>
+        </div>
+        <div style={{ ...grid, gridTemplateColumns: "1fr 1fr" }}>
+          <label>
+            供应商
+            <select
+              style={{ width: "100%" }}
+              disabled={!!id}
+              value={provider}
+              onChange={(e) =>
+                set({ name: draft.name, provider: e.target.value })
+              }
+            >
+              {Object.entries(providers).map(([k, [label]]) => (
+                <option key={k} value={k}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            账号名称
+            <input
+              {...bind("name")}
+              required
+              maxLength={60}
+              autoFocus
+              placeholder="例如 架构组 A"
+            />
+          </label>
+        </div>
+        <div className="muted">
+          {hint} {!id && "保存后自动获取模型，稍后可编辑选择。"}
+        </div>
+        {!subscription && (
+          <label>
+            API Key
+            <input
+              {...bind("key")}
+              type="password"
+              autoComplete="new-password"
+              required={!hasKey}
+              placeholder={hasKey ? "已保存，留空保留原 Key" : "粘贴密钥"}
+            />
+          </label>
+        )}
+        <div style={{ ...grid, gridTemplateColumns: "2fr 1fr" }}>
+          <label>
+            默认模型
+            <ModelField
+              account={state.accounts.find((a) => a.id === id)}
+              {...bind("model")}
+              placeholder={model}
+              pattern="[a-zA-Z0-9_.\-]+"
+            />
+          </label>
+          <label>
+            推理强度
+            <Effort
+              account={state.accounts.find((a) => a.id === id) || draft}
+              layer={draft}
+              {...bind("effort")}
+            />
+          </label>
+        </div>
+        <strong>
+          {subscription ? "订阅等效价格" : "API 估算价格"} · 元 / 百万 Token
+        </strong>
+        <div
+          style={{ ...grid, gridTemplateColumns: "repeat(3,minmax(0,1fr))" }}
+        >
+          {["inputPrice", "outputPrice", "cachePrice"].map((k, i) => (
+            <label key={k}>
+              {["普通输入", "输出", "缓存读取"][i]}
+              <input
+                type="number"
+                {...bind(k)}
+                placeholder={i === 2 ? "按输入价" : "未知"}
+                min="0.000001"
+                step="any"
+              />
+            </label>
+          ))}
+        </div>
+        <div className="muted">
+          价格留空时无法计算成本，设有金额预算的群会停止调度。
+          {id ? "保存将停止该账号成员正在执行的工作。" : ""}
+        </div>
+        <button
+          className="primary"
+          disabled={
+            busy ||
+            !draft.name?.trim() ||
+            (!subscription && !hasKey && !draft.key?.trim())
+          }
+        >
+          {busy ? "保存中…" : "保存账号"}
+        </button>
+      </form>
+    );
+  }
+  return (
+    <div style={grid}>
+      <div className="row">
+        <span className="grow muted">
+          共 {state.accounts.length} 个账号 · 同账号的成员共享额度
+        </span>
+        <button
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true);
+            try {
+              await call("importCam");
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          {busy ? "检测中…" : "从 CAM 绑定双账号"}
+        </button>
+        <button
+          className="primary"
+          onClick={() => {
+            remove(null);
+            set({ provider: "codex" });
+          }}
+        >
+          <Plus size={16} />
+          添加账号
+        </button>
+      </div>
+      {!state.accounts.length && (
+        <p>
+          先添加 Antigravity、Codex、Google Gemini 或 DeepSeek
+          账号，再将它分配给成员。两个 Plus 账号请分别添加，登录后核对用户指纹。
+        </p>
+      )}
+      {state.accounts.map((a) => {
+        const { id, status, check } = a,
+          url = status?.startsWith("https://auth.openai.com/"),
+          subscription = ["codex", "antigravity"].includes(a.provider);
+        const count = state.members.filter(
+          (m) => m.account === id && !m.deleted,
+        ).length;
+        return (
+          <section
+            key={id}
+            style={{
+              ...grid,
+              gap: 8,
+              borderTop: "1px solid var(--line)",
+              paddingTop: 14,
+            }}
+          >
+            <div className="row" style={{ flexWrap: "wrap" }}>
+              <strong style={{ overflowWrap: "anywhere" }}>{a.name}</strong>
+              <span className="muted grow">
+                {providers[a.provider][0]} {a.cam ? "· CAM" : ""} · {count}{" "}
+                位成员
+              </span>
+              {status ? (
+                <button onClick={() => act("cancelLogin", id)}>取消</button>
+              ) : (
+                <>
+                  {subscription && !a.cam && (
+                    <button
+                      className="primary"
+                      onClick={() => {
+                        copy("");
+                        act("login", id);
+                      }}
+                    >
+                      登录
+                    </button>
+                  )}
+                  <button onClick={() => act("check", id)}>检测</button>
+                  <button
+                    title="编辑账号"
+                    onClick={() => {
+                      remove(null);
+                      set(a);
+                    }}
+                  >
+                    <Pencil size={15} />
+                  </button>
+                  <button title="删除账号" onClick={() => remove(id)}>
+                    <Trash2 size={15} />
+                  </button>
+                </>
+              )}
+            </div>
+            <div className="muted" style={{ overflowWrap: "anywhere" }}>
+              {tuning(a, a).name || providers[a.provider][1]} ·{" "}
+              {tuning(a, a).effort || "默认强度"}
+              {!subscription && (a.hasKey ? " · 已保存密钥" : " · 缺少密钥")}
+            </div>
+            <div className="row">
+              <small className="muted grow">
+                {a.refreshing
+                  ? "正在刷新模型…"
+                  : a.modelsFailed
+                    ? "刷新失败 · "
+                    : ""}
+                {a.modelsAt
+                  ? catalog(a).length +
+                    " 个模型 · " +
+                    date(a.modelsAt) +
+                    " 更新"
+                  : !a.refreshing
+                    ? "暂无缓存，可手填模型 ID"
+                    : ""}
+              </small>
+              <button
+                disabled={!!status || a.refreshing}
+                onClick={() => act("refreshModels", id)}
+              >
+                刷新模型
+              </button>
+            </div>
+            {status ? (
+              url ? (
+                <div className="row">
+                  <button
+                    onClick={() =>
+                      call("copy", { text: status })
+                        .then(() => copy(id))
+                        .catch(() => {})
+                    }
+                  >
+                    <Clipboard size={15} />
+                    {copied === id ? "已复制" : "复制登录链接"}
+                  </button>
+                  在浏览器打开并完成授权，等待自动返回
+                </div>
+              ) : (
+                <div>{status}</div>
+              )
+            ) : (
+              <>
+                <div className="row" style={{ flexWrap: "wrap" }}>
+                  {check?.ok ? (
+                    <CheckCircle2 size={16} color="#12a477" />
+                  ) : check ? (
+                    <AlertCircle size={16} color="#dc6746" />
+                  ) : null}
+                  {check?.detail || "尚未检测"}
+                  <span className="muted">{a.checked && date(a.checked)}</span>
+                </div>
+                {a.provider !== "antigravity" && (
+                  <Quotas windows={check?.limits} />
+                )}
+              </>
+            )}
+            {deleting === id && (
+              <div className="row">
+                <span className="grow">
+                  {count
+                    ? "请先解除成员绑定。"
+                    : subscription
+                      ? "删除条目？本地授权目录会保留。"
+                      : "删除此账号条目和已保存的 Key？"}
+                </span>
+                <button onClick={() => remove(null)}>取消</button>
+                {!count && (
+                  <button
+                    className="danger"
+                    onClick={() => act("removeAccount", id)}
+                  >
+                    确认删除
+                  </button>
+                )}
+              </div>
+            )}
+          </section>
+        );
+      })}
+    </div>
+  );
+}
