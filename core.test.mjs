@@ -926,3 +926,20 @@ test("执行时限支持不限时（0/留空）且配置后改为活跃续期不
   await configure({ seconds: "" });
   assert.equal((await state(roomId)).rooms[0].seconds, 0);
 });
+
+test("网页流式草稿整段更新，结束后只保存一次最终回复", async t=>{
+  const {provider,send,roomId,state,idle,ids}=await team(t,1);
+  const snapshots=[];
+  provider.respond=async ({onDraft})=>{
+    for(const v of ["原文","原文追加","修订正文"]){
+      onDraft(v);
+      snapshots.push((await state(roomId)).active[0]?.draft);
+    }
+    return output("修订正文");
+  };
+  await send("@bot0 测试");
+  const s=await idle();
+  assert.deepEqual(snapshots,["原文","原文追加","修订正文"]);
+  assert.deepEqual(s.messages.filter(m=>m.author===ids[0]).map(m=>m.text),["修订正文"]);
+  assert.equal(s.active.length,0);
+});

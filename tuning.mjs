@@ -26,6 +26,7 @@ export function tuning(a, ...layers) {
   const family = items.find(
     (x) => x.id === raw || Object.values(x.variants).includes(raw),
   );
+  if(a?.provider==="geminiWeb") return {items,levels:[],model:raw,effort:"",id:raw,name:family?.name || (raw?"模型不可用":"网页默认"),encoded:false};
   const levels =
     family && ag
       ? order.filter((k) => family.variants[k])

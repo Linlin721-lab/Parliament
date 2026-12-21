@@ -262,13 +262,13 @@ function Tuning({
               onChange={(e) => edit("model", e.target.value)}
               placeholder={tuning(a, b, p, a).name || "默认模型"}
             />
-            <Effort
+            {a?.provider!=="geminiWeb" && <Effort
               account={a}
               layer={v}
               parents={[b, p, a]}
               aria-label={p.handle + " 强度"}
               onChange={(e) => edit("effort", e.target.value)}
-            />
+            />}
           </div>
         );
       })}
@@ -277,7 +277,7 @@ function Tuning({
 }
 function Edit({ type, data, state, room, call, close, go, open, say }) {
   const [v, V] = use(data),
-    set = (k, u) => V((o) => ({ ...o, [k]: u })),
+    set = (k, u) => V((o) => ({ ...o, ...(k==="account" && o.account!==u && state.accounts.some(a=>a.provider==="geminiWeb" && [o.account,u].includes(a.id)) ? {model:"",effort:""}:{}), [k]: u })),
     group = type === "room",
     me = v.id === "me";
   function field(k, t, opts, wide = false) {
@@ -453,7 +453,7 @@ function Edit({ type, data, state, room, call, close, go, open, say }) {
                   ...state.accounts.map((a) => [a.id, a.name]),
                 ])}
                 {field("model", "模型（留空继承）")}
-                {field("effort", "推理强度")}
+                {!state.accounts.some(a=>a.id===v.account && a.provider==="geminiWeb") && field("effort", "推理强度")}
                 {field("policy", "自动回复", ["跟随群聊", "仅点名", "关闭"])}
                 {field("bio", "简介", "area")}
                 {field("personality", "性格", "area")}
@@ -3140,12 +3140,15 @@ function Chat({
               </pre>
             </details>
           ) : (
-            <button key={i} onClick={() => A(files.filter((u) => u !== f))}>
+            <span className="row" key={i}><button onClick={() => A(files.filter((u) => u !== f))}>
               {f.body.startsWith("data:image/") && (
                 <img src={f.body} height="36" />
               )}
-              {f.name} · 仅附件 ×
+              {f.name} · {/^data:image\/(png|jpeg|webp|gif);base64,/.test(f.body) ? "发送给视觉成员" : f.webUpload ? "发送原件" : "仅附件"} ×
             </button>
+            {!/^data:image\/(png|jpeg|webp|gif);base64,/.test(f.body) && group.some(m=>accounts.some(a=>a.id===m.account && a.provider==="geminiWeb")) &&
+              <label><input type="checkbox" checked={!!f.webUpload} onChange={e=>A(files.map(u=>u===f?{...u,webUpload:e.target.checked}:u))}/> 原件发给 Gemini Web</label>}
+            </span>
           ),
         )}
         <div className="row">
@@ -3203,7 +3206,7 @@ function Chat({
           </Btn>
           <Btn
             n="Paperclip"
-            t="添加附件 · 仅本地保存"
+            t="添加附件 · 图片发送给视觉成员，其他原件可选发给 Gemini Web"
             fn={() => picker.current.click()}
           />
           <input

@@ -1,7 +1,7 @@
 {
   "name": "parliament-preview",
   "productName": "Parliament Preview",
-  "version": "0.2.3",
+  "version": "0.2.6",
   "license": "LicenseRef-MITNC-1.0",
   "private": true,
   "main": "main.mjs",
@@ -42,7 +42,8 @@
       "harness.mjs",
       "pricing.mjs",
       "verify.mjs",
-      "LICENSE"
+      "LICENSE",
+      "gemini-web.mjs"
     ],
     "win": {
       "target": "nsis",
@@ -58,9 +59,11 @@
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "shortcutName": "Parliament",
-      "runAfterFinish": true
+      "runAfterFinish": true,
+      "artifactName": "${productName} Setup 0.2.6.1.${ext}"
     },
-    "electronDist": "node_modules/electron/dist"
+    "electronDist": "node_modules/electron/dist",
+    "buildNumber": "1"
   },
   "devDependencies": {
     "electron": "^45.8.2",
@@ -70,7 +73,6 @@
     "katex": "^0.19.1",
     "lucide-react": "^1.94.0",
     "pinyin-pro": "^3.29.5",
-    "playwright-core": "^1.66.1",
     "png-to-ico": "^3.0.2",
     "pngjs": "^7.0.0",
     "prettier": "^3.10.3",
@@ -88,7 +90,8 @@
     "fflate": "^0.8.4",
     "saxes": "^6.0.0",
     "selfsigned": "^5.5.0",
-    "unpdf": "^3.1.0"
+    "unpdf": "^3.1.0",
+    "playwright-core": "^1.66.1"
   },
   "description": "本地多 AI 即时通讯与任务协作",
   "author": "Parliament",
@@ -102,5 +105,6 @@
     "@electron/universal": {
       "minimatch": "11.0.20"
     }
-  }
+  },
+  "shortVersionWindows": "0.2.6.1"
 }

@@ -137,7 +137,7 @@ async function handle(e, action, p = {}) {
   if (action === "dataPath") return dir;
   if (action === "appInfo") {
     return {
-      version: pkg.version || "0.2.3",
+      version: pkg.shortVersionWindows || pkg.version,
       productName: pkg.productName || "Parliament",
       electron: process.versions.electron || "",
       node: process.versions.node || "",
@@ -579,6 +579,7 @@ else {
     if (!test) {
       void core.refreshModels();
       void core.refreshQuotas();
+      void core.checkPendingWebLogins();
       const quotaTimer = setInterval(() => void core.refreshQuotas(), 5*60_000);
       quotaTimer.unref();
       app.once("before-quit", () => clearInterval(quotaTimer));

@@ -1,3 +1,4 @@
+import {webRequest} from "./gemini-web.mjs";
 import { agy } from "./agy.mjs";
 import { withCam, discover, cleanCamTemp } from "./cam.mjs";
 export { discover, cleanCamTemp };
@@ -720,6 +721,7 @@ function timed(opts, ms) {
   };
 }
 export async function run(opts) {
+  if(opts.account.provider==="geminiWeb") return webRequest(timed(opts,420000),"run");
   if (opts.account.provider === "custom") return customRun(opts);
   const args = timed(opts, 1800000);
   if (args.account.provider === "antigravity") return agy(args, "run");
@@ -728,6 +730,10 @@ export async function run(opts) {
     : generate(args);
 }
 export async function check(opts) {
+  if(opts.account.provider==="geminiWeb") {
+    try { return await webRequest(timed(opts,95000),"check"); }
+    catch(e){ if(opts.signal?.aborted) throw e; return {ok:false,detail:e.message.slice(0,200)}; }
+  }
   if (opts.account.provider === "custom") return customCheck(opts);
   const args = timed(opts, 30000);
   try {
@@ -757,6 +763,7 @@ export async function check(opts) {
 }
 let loggingIn = false;
 export async function login(opts) {
+  if(opts.account.provider==="geminiWeb") return webRequest(timed(opts,95000),"login");
   if (opts.account.provider === "antigravity")
     return agy(timed(opts, 300000), "login");
   if (opts.account.cam) throw Error("绑定账号请在原客户端登录");
@@ -771,6 +778,7 @@ export async function login(opts) {
 }
 
 export async function listModels(opts) {
+  if(opts.account.provider==="geminiWeb") return webRequest(timed(opts,95000),"models");
   if (opts.account.provider === "custom") return customModels(opts);
   const args = timed(opts, 30000);
   const { account, signal } = args;

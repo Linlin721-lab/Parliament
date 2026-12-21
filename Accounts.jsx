@@ -20,6 +20,13 @@ export function ModelField({
 }) {
   const [manual, setManual] = useState(false);
   const selection = tuning(account, { model: value });
+  if(account?.provider==="geminiWeb")return (
+    <select {...props} value={value} onChange={onChange} style={{minWidth:0,maxWidth:"100%"}}>
+      <option value="">{account.refreshing && !selection.items.length ? "正在获取模型…" : placeholder || "网页默认"}</option>
+      {value && !selection.items.some(m=>m.id===value) && <option value={value} disabled>模型不可用，请重新选择</option>}
+      {selection.items.map(m=><option key={m.id} value={m.id}>{m.name}</option>)}
+    </select>
+  );
   const items = selection.items;
   if (!items.length)
     return (
@@ -97,6 +104,10 @@ const providers = {
     "由 Antigravity 选择",
     ["low", "medium", "high", "xhigh"],
     "使用本机 CLI 当前账号，切换登录会影响所有绑定成员。已有登录点「检测」，否则点「登录」，在浏览器选择已有订阅的个人 Google 账号。请保持额外付费和自动充值关闭。无需 API Key。",
+  ],
+  geminiWeb: [
+    "Gemini Web · 实验版", "网页默认", [],
+    "保存后点「登录」，在独立 Edge 窗口登录 Gemini。关闭该窗口，再回议会点「检测」。同一会话的同一成员会续用网页对话，会将提示词和关联文本发送至 Gemini，可能保留在网页历史中。可上传图片及勾选的附件原件。启动时刷新网页可用模型，额度以网页为准。"
   ],
   google: [
     "Google Gemini",
@@ -312,7 +323,7 @@ export default function Accounts({ state, call, say }) {
   }, []);
   if (draft) {
     const { provider, id, hasKey } = draft,
-      subscription = ["codex", "antigravity"].includes(provider);
+      subscription = ["codex", "antigravity", "geminiWeb"].includes(provider);
     const [, model, , hint] = providers[provider];
     const custom = provider === "custom";
     const previous = state.accounts.find((a) => a.id === id);
@@ -419,7 +430,7 @@ export default function Accounts({ state, call, say }) {
           </label>
         </div>
         <div className="muted">
-          {hint} {!id && "保存后自动获取模型，稍后可编辑选择。"}
+          {hint} {!id && provider!=="geminiWeb" && "保存后自动获取模型，稍后可编辑选择。"}
         </div>
         {custom && (
           <CustomSettings draft={draft} change={change} changed={changed} />
@@ -436,6 +447,8 @@ export default function Accounts({ state, call, say }) {
             />
           </label>
         )}
+        {provider==="geminiWeb" && previous && <label>默认模型<ModelField account={previous} {...bind("model")} placeholder="网页默认"/></label>}
+        {provider!=="geminiWeb" && <>
         <div style={{ ...grid, gridTemplateColumns: "2fr 1fr 1fr" }}>
           <label>
             默认模型
@@ -520,6 +533,7 @@ export default function Accounts({ state, call, say }) {
           价格留空时无法计算成本，设有金额预算的群会停止调度。
           {id ? "保存将停止该账号成员正在执行的工作。" : ""}
         </div>
+        </>}
         <button
           className="primary"
           disabled={
@@ -595,7 +609,7 @@ export default function Accounts({ state, call, say }) {
       {state.accounts.map((a) => {
         const { id, status, check } = a,
           url = status?.startsWith("https://auth.openai.com/"),
-          subscription = ["codex", "antigravity"].includes(a.provider);
+          subscription = ["codex", "antigravity", "geminiWeb"].includes(a.provider);
         const count = state.members.filter(
           (m) => m.account === id && !m.deleted,
         ).length;
@@ -648,7 +662,7 @@ export default function Accounts({ state, call, say }) {
             </div>
             <div className="muted" style={{ overflowWrap: "anywhere" }}>
               {tuning(a, a).name || providers[a.provider][1]} ·{" "}
-              {tuning(a, a).effort || "默认强度"}
+              {a.provider==="geminiWeb" ? "无独立强度选项" : tuning(a, a).effort || "默认强度"}
               {a.provider === "custom" && a.authType === "none"
                 ? " · 无认证"
                 : !subscription && (a.hasKey ? " · 已保存密钥" : " · 缺少密钥")}
@@ -659,7 +673,7 @@ export default function Accounts({ state, call, say }) {
                 {a.stream ? "流式" : "完整回复"}
               </small>
             )}
-            <div className="row">
+            {a.provider==="geminiWeb" && <small className="muted">独立 Edge · 多模态 · 登录后关闭网页窗口再点检测 · 删除条目会保留本地登录资料</small>}<div className="row">
               <small className="muted grow">
                 {a.refreshing
                   ? "正在刷新模型…"
@@ -672,7 +686,7 @@ export default function Accounts({ state, call, say }) {
                     date(a.modelsAt) +
                     " 更新"
                   : !a.refreshing
-                    ? "暂无缓存，可手填模型 ID"
+                    ? a.provider==="geminiWeb" ? "登录检测后获取模型" : "暂无缓存，可手填模型 ID"
                     : ""}
               </small>
               <button
@@ -711,7 +725,7 @@ export default function Accounts({ state, call, say }) {
                   {check?.detail || "尚未检测"}
                   <span className="muted">{a.checked && date(a.checked)}</span>
                 </div>
-                {a.provider !== "antigravity" && (
+                {!["antigravity","geminiWeb"].includes(a.provider) && (
                   <Quotas windows={check?.limits} />
                 )}
               </>

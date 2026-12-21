@@ -41,7 +41,7 @@ const value = (c, k) => {
       ? c.usage.input + c.usage.output
       : null;
   if (k === "api" || k === "sub")
-    return ["codex", "antigravity"].includes(c.provider) === (k === "sub")
+    return ["codex", "antigravity", "geminiWeb"].includes(c.provider) === (k === "sub")
       ? c.cost
       : undefined;
   return c.usage?.[k] ?? null;
@@ -58,7 +58,7 @@ function sum(rows, k) {
     } else if (
       v !== undefined ||
       ((k === "api" || k === "sub") &&
-        ["codex", "antigravity"].includes(c.provider) === (k === "sub"))
+        ["codex", "antigravity", "geminiWeb"].includes(c.provider) === (k === "sub"))
     )
       missing++;
   }

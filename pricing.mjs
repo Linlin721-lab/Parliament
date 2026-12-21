@@ -84,7 +84,7 @@ export function supportsVision(account, modelOverride = "") {
   if (account.vision === "yes") return true;
   if (account.vision === "no") return false;
   const m = normalizeModelKey(modelOverride || account.model || "");
-  if (["google", "codex", "antigravity"].includes(account.provider)) return true;
+  if (["google", "codex", "antigravity","geminiWeb"].includes(account.provider)) return true;
   if (account.provider === "deepseek") return m === "deepseek-flash" || /\b(vl|vision)\b/.test(m);
   if (!m) return account.protocol === "gemini";
   return /gemini|gpt-4o|gpt-4\.1|gpt-5|codex|\bo[134]\b|o3-|o4-|claude-(?:3|4|opus|sonnet|haiku)|qwen.*vl|glm-4v|pixtral|llava|vision|omni|kimi-k2\.5|minimax-vl/i.test(

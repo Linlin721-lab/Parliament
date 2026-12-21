@@ -6,7 +6,7 @@
     <img src="https://img.shields.io/badge/Platform-Windows%20x64-0078D6?style=flat-square&logo=windows" alt="Windows x64">
     <img src="https://img.shields.io/badge/Stack-Electron%20%2B%20React%2019%20%2B%20SQLite-2563EB?style=flat-square" alt="Electron React SQLite">
     <img src="https://img.shields.io/badge/Node.js-24%2B-339933?style=flat-square&logo=nodedotjs" alt="Node.js 24+">
-    <img src="https://img.shields.io/badge/Version-0.2.3-14A372?style=flat-square" alt="Version 0.2.3">
+    <img src="https://img.shields.io/badge/Version-0.2.6.1-14A372?style=flat-square" alt="Version 0.2.6.1">
     <img src="https://img.shields.io/badge/License-MITNC--1.0-E11D48?style=flat-square" alt="MITNC-1.0">
     <img src="https://img.shields.io/badge/Local--First-100%25%20%E6%9C%AC%E5%9C%B0%E5%AD%98%E5%82%A8-6366F1?style=flat-square" alt="Local-First">
   </p>
@@ -156,9 +156,18 @@ npm start
 | --- | --- |
 | **Codex** | 安装官方 Windows 版 Codex 或确保 `codex.exe` 在 `PATH` 中，按引导登录 ChatGPT 即可；支持原生 `read-only` / `danger-full-access` 沙箱与 `thread/resume` 持久会话 |
 | **Antigravity (`agy`)** | 安装并登录官方 `agy` CLI（自动探测 `PATH` 与 `%LOCALAPPDATA%\agy\bin\agy.exe`，也可通过 `PARLIAMENT_AGY_PATH` 指定）；支持原生只读查代码与 `--conversation` 持久会话 |
+| **Gemini Web（实验版）** | 使用 Microsoft Edge 独立登录，无需 API Key。支持网页模型选择、流式回复和按成员续聊 |
 | **Google Gemini** | 填写支持文本生成的 Gemini API Key，自动拉取可用模型列表 |
 | **DeepSeek** | 填写 DeepSeek 开放平台 API Key，支持思考深度与缓存命中用量统计 |
 | **自定义 API / 本地模型** | 原生支持 **Chat Completions / Responses / Anthropic Messages / Gemini GenerateContent** 四大协议，内置 Kimi、MiniMax、Ollama、LM Studio 预设（详阅 [PROVIDERS.md](PROVIDERS.md)） |
+
+### 使用 Gemini Web
+
+1. 添加 **Gemini Web · 实验版** 账号并保存。点「登录」，在独立 Edge 窗口完成登录。关闭该窗口，回到议会点「检测」。
+2. 绑定成员后，在「编辑资料」中选择默认模型。启动时会刷新可用模型，也可以在 @ 成员时临时选择。指定模型不可用时会停止发送。
+3. 同一成员在同一会话中复用网页对话。需要新开对话时，到「记忆」面板重置该成员的持久会话。重置不会删除网页历史。
+
+这是实验性的网页自动化接入，依赖页面结构和账号权限。实际额度以 Gemini 网页为准。消息、关联上下文和图片会提交给网页，其他附件需勾选「原件发给 Gemini Web」。发送前请检查敏感内容。独立 Edge 登录资料保存在本地，删除账号条目不会移除登录资料。
 
 ### 30 秒上手你的第一次多 AI 方案评审
 1. 在 **账号管理** 添加 1–2 个账号；在 **通讯录** 创建两名成员（例如 `青禾 · 架构设计` 与 `远山 · 边界审查`），将权限设为 **只读**。
@@ -243,9 +252,9 @@ npm start
 
 ## 更新记录
 
-- [v0.2.3](https://github.com/Linlin721-lab/Parliament/releases/tag/v0.2.3) **订阅额度双环**　在成员头像上查看 5 小时和每周剩余额度，低于 20% 时变红。
-- [v0.2.2](https://github.com/Linlin721-lab/Parliament/releases/tag/v0.2.2) **交付验收**　用 `/verify` 对照方案、代码变更、日志与截图复核交付。
-- [v0.2.1](https://github.com/Linlin721-lab/Parliament/releases/tag/v0.2.1) **工作区与方案交付**　用 `/bind` 关联项目，用 `/pack` 汇总讨论并保存实施方案。
+- [v0.2.6.1](https://github.com/Linlin721-lab/Parliament/releases/tag/v0.2.6.1) **Gemini Web**　支持流式回复、持续对话、模型选择和多模态附件。
+- [v0.2.3](https://github.com/Linlin721-lab/Parliament/releases/tag/v0.2.3) **订阅额度双环**　在成员头像上查看 5 小时和每周剩余额度。
+- [v0.2.2](https://github.com/Linlin721-lab/Parliament/releases/tag/v0.2.2) **交付验收**　对照方案、代码变更、日志与截图复核交付。
 
 [完整更新记录](CHANGELOG.md) · [所有发布版本](https://github.com/Linlin721-lab/Parliament/releases)
 

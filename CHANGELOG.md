@@ -2,6 +2,25 @@
 
 [返回 README](README.md) · [下载最新版](https://github.com/Linlin721-lab/Parliament/releases/latest)
 
+## [v0.2.6.1](https://github.com/Linlin721-lab/Parliament/releases/tag/v0.2.6.1) · Gemini Web 流式回复与续聊 · 2026-12-21
+
+- 实时展示网页回复，页面修订前文时同步更新气泡，结束后只保存最终答案。
+- 按会话和成员保存网页对话，重启后可续聊。在「记忆」面板可单独重置。
+- 支持图片、截图和选发的附件原件。附件合计上限 10 MB，具体格式取决于 Gemini 网页。
+- 本次公开版合并了以下三个本地开发版本的改动。
+
+### v0.2.6 · 网页模型选择
+
+启动时获取并缓存可用模型，过滤升级入口。支持成员默认模型和 @ 单次选择，发送前检查网页实际选项。
+
+### v0.2.5 · 登录检测
+
+修复隐藏账号入口导致的误报。启动时复查上次检测未通过的网页账号。
+
+### v0.2.4 · Gemini Web 实验版
+
+首次支持通过独立的 Microsoft Edge 配置登录 Gemini 网页。该入口与 Antigravity 和 Gemini API 分开。
+
 ## [v0.2.3](https://github.com/Linlin721-lab/Parliament/releases/tag/v0.2.3) · 订阅额度双环 · 2026-12-21
 
 - 群成员、私聊列表与 @ 候选支持 Codex 和 Antigravity 订阅额度。外圈对应 5 小时，内圈对应每周。

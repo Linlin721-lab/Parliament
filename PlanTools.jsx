@@ -204,7 +204,7 @@ export function MemoryPanel({ room, members, call, say }) {
         </div>
         {!activeSessions.length ? (
           <small className="muted">
-            Codex / Antigravity 成员首次发言后自动建立持久会话，后续仅同步增量群聊消息。
+            Codex、Antigravity 与 Gemini Web 支持按成员续聊。重置后下次发言会新建对话，不会删除网页历史。
           </small>
         ) : (
           activeSessions.map(([mid, s]) => {
