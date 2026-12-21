@@ -18,26 +18,31 @@ import { pathToFileURL } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import * as provider from "./providers.mjs";
 import { createCore } from "./core.mjs";
+import {
+  resolveStorage,
+  savedParent,
+  remember,
+  pickParent,
+} from "./storage.mjs";
 const base = import.meta.dirname;
 const test = process.argv.includes("--parliament-test");
-const parent =
-  process.env.PARLIAMENT_STORAGE_ROOT ||
-  (fs.existsSync("D:\\") ? "D:\\" : path.dirname(process.execPath));
-const dir = test
-  ? path.resolve(
-      ".cache",
-      "desktop-test",
-      String(
-        Number(
-          process.argv.find((s) => s.startsWith("--test-id="))?.split("=")[1],
-        ),
-      ),
+function setupStorage() {
+  const override = process.env.PARLIAMENT_STORAGE_ROOT;
+  const choice = resolveStorage({
+    override,
+    saved: override ? "" : savedParent(),
+    pick: pickParent,
+    legacy: ["D:\\", path.dirname(process.execPath)],
+  });
+  if (!choice) process.exit(0);
+  const { dir, parent, persist } = choice;
+  if (
+    app.isPackaged &&
+    (dir.toLowerCase() + "\\").startsWith(
+      path.dirname(process.execPath).toLowerCase() + "\\",
     )
-  : path.resolve(parent, "ParliamentPreviewData");
-if (!/^[A-BD-Z]:\\/i.test(dir))
-  throw Error("请设置 PARLIAMENT_STORAGE_ROOT 到非系统盘");
-const defaultFolder = path.parse(dir).root;
-if (!test) {
+  )
+    throw Error("请在程序安装目录外选择数据位置，以便升级时保留数据。");
   fs.mkdirSync(dir, { recursive: true });
   if (fs.realpathSync.native(dir).toLowerCase() !== dir.toLowerCase())
     throw Error("数据目录不可为链接");
@@ -57,7 +62,34 @@ if (!test) {
     ],
     { windowsHide: true },
   );
+  if (persist) remember(parent);
+  return dir;
 }
+function storagePath() {
+  if (test)
+    return path.resolve(
+      ".cache",
+      "desktop-test",
+      String(
+        Number(
+          process.argv.find((s) => s.startsWith("--test-id="))?.split("=")[1],
+        ),
+      ),
+    );
+  try {
+    return setupStorage();
+  } catch (error) {
+    dialog.showErrorBox(
+      "议会 · 数据目录不可用",
+      error.code || error.status
+        ? "无法访问数据目录或保存设置，请检查目录权限和磁盘连接。"
+        : error.message,
+    );
+    process.exit(1);
+  }
+}
+const dir = storagePath();
+const defaultFolder = path.dirname(dir);
 for (const k of ["userData", "sessionData", "temp", "crashDumps", "logs"]) {
   const folder = path.join(dir, k);
   fs.mkdirSync(folder, { recursive: true });
@@ -104,7 +136,7 @@ async function handle(e, action, p = {}) {
       })
     ).filePath;
     if (!file) return;
-    if (!/^[A-BD-Z]:\\/i.test(file)) throw Error("请选择非系统盘");
+    if (!/^[A-Z]:\\/i.test(file)) throw Error("请选择本地路径");
     fs.writeFileSync(file, Buffer.from(p.body, "base64"));
     return;
   }

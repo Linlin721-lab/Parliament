@@ -42,7 +42,7 @@ export async function agy(
   const cwd = path.join(home, "empty");
   mkdirSync(cwd, { recursive: true });
   if (
-    !/^[A-BD-Z]:\\/i.test(cwd) ||
+    !/^[A-Z]:\\/i.test(cwd) ||
     realpathSync.native(cwd).toLowerCase() !== cwd.toLowerCase()
   )
     throw Error("账号目录无效");

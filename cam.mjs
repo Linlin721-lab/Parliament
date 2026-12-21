@@ -57,7 +57,7 @@ export function discover() {
 export async function cleanCamTemp(root, age = 3600000) {
   root = path.resolve(root);
   if (
-    !/^[A-BD-Z]:\\(?:.*\\)?ParliamentPreviewData\\(?:probe|accounts)\\[a-z0-9-]+$/i.test(root) ||
+    !/^[A-Z]:\\(?:.*\\)?ParliamentPreviewData\\(?:probe|accounts)\\[a-z0-9-]+$/i.test(root) ||
     !fs.existsSync(root) ||
     fs.realpathSync.native(root).toLowerCase() !== root.toLowerCase()
   )
@@ -92,7 +92,7 @@ export async function withCam(opts, fn) {
   if (record.expires < Date.now() / 1000 + 60)
     throw Error("请在原 Codex 更新登录后重新检测");
   const root = path.resolve(opts.home);
-  if (!/^[A-BD-Z]:\\/i.test(root)) throw Error("CAM 临时目录必须在非系统盘");
+  if (!/^[A-Z]:\\/i.test(root)) throw Error("CAM 临时目录必须使用本地路径");
   fs.mkdirSync(root, { recursive: true });
   if (fs.realpathSync.native(root).toLowerCase() !== root.toLowerCase())
     throw Error("不允许目录重定向");

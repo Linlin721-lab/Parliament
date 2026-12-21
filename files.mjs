@@ -123,8 +123,8 @@ export function initFiles(db, dataDir) {
         !root
           .split(/[\\/]/)
           .some((component) => component === ".." || component === ".") &&
-        (process.platform !== "win32" || /^[A-BD-Z]:[\\/]/i.test(root)),
-      "请选择非 C 盘的本地项目目录",
+        (process.platform !== "win32" || /^[A-Z]:[\\/]/i.test(root)),
+      "请选择本地项目目录",
     );
     const start = path.parse(root).root;
     let dir = start;

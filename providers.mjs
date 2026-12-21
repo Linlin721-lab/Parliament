@@ -186,8 +186,8 @@ async function executable(env) {
 }
 
 async function launch(home, signal) {
-  if (!/^[A-BD-Z]:\\/i.test(home))
-    throw Error("Codex 账号目录必须位于非系统盘");
+  if (!/^[A-Z]:\\/i.test(home))
+    throw Error("Codex 账号目录必须使用本地路径");
   await mkdir(home, { recursive: true });
   if ((await realpath(home)).toLowerCase() !== path.resolve(home).toLowerCase())
     throw Error("拒绝重定向的账号目录");

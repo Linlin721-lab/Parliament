@@ -1464,7 +1464,7 @@ export function createCore({
         "预算无效",
       );
       for (const root of data.roots) {
-        assert(/^[A-BD-Z]:[\\/].+/i.test(root));
+        assert(/^[A-Z]:[\\/].+/i.test(root));
         const a = realpathSync(root).toLowerCase() + "\\",
           b = realpathSync(dir).toLowerCase() + "\\";
         assert(
