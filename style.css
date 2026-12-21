@@ -1129,3 +1129,11 @@ article.flash .bubble {
   font-size: 12.5px;
   gap: 8px;
 }
+
+.quotaAvatar { position:relative; display:inline-flex; flex:none; margin-inline: 3px; }
+.quotaAvatar > svg { position:absolute; top:-6px; left:-6px; pointer-events:none; transform:rotate(-90deg); fill:none; stroke:currentColor; stroke-width:1.8px; }
+.quotaOuter { color:var(--text); }
+.quotaInner { color:var(--muted); }
+.quotaLow { color:#d93340; }
+.dark .quotaLow { color:#ff6269; }
+.quotaAvatar > .av {pointer-events:none}

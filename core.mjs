@@ -1621,7 +1621,25 @@ export function createCore({
   }
   const fetching = new Map(),
     errors = new Set();
+  const quotaJobs = new Map();
+  async function refreshQuotas() {
+    if (closed || !provider.check) return;
+    await Promise.all(all("account").map(async a => {
+      const {id} = a;
+      if (!["codex","antigravity"].includes(a.provider) || auth.has(id) || quotaJobs.has(id)) return;
+      const ctrl = new AbortController();
+      quotaJobs.set(id, ctrl);
+      try {
+        const {ok, limits, pools} = await provider.check({...options(a),signal:ctrl.signal,onStatus:()=>{}});
+        if (!ok || closed || ctrl.signal.aborted || !get("account",id) || !(limits?.length || pools?.length)) return;
+        patch("account",id,{quota:{time:now(),limits,pools}});
+      } catch { /* Keep recent snapshot on transient errors. */ }
+      finally { if(quotaJobs.get(id)===ctrl) quotaJobs.delete(id); }
+    }));
+    if (!closed) emit();
+  }
   function cancelList(id) {
+    quotaJobs.get(id)?.abort();
     fetching.get(id)?.abort();
     fetching.delete(id);
     errors.delete(id);
@@ -1672,6 +1690,7 @@ export function createCore({
     }
   }
   function cancelLists() {
+    for(const ctrl of quotaJobs.values()) ctrl.abort();
     for (const id of fetching.keys()) cancelList(id);
   }
   function snapshot(roomId, limit = 100) {
@@ -2654,6 +2673,7 @@ export function createCore({
     call,
     db,
     stop,
+    refreshQuotas,
     refreshModels() {
       return Promise.all(all("account").map((a) => refresh(a.id)));
     },

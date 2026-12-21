@@ -6,7 +6,7 @@
     <img src="https://img.shields.io/badge/Platform-Windows%20x64-0078D6?style=flat-square&logo=windows" alt="Windows x64">
     <img src="https://img.shields.io/badge/Stack-Electron%20%2B%20React%2019%20%2B%20SQLite-2563EB?style=flat-square" alt="Electron React SQLite">
     <img src="https://img.shields.io/badge/Node.js-24%2B-339933?style=flat-square&logo=nodedotjs" alt="Node.js 24+">
-    <img src="https://img.shields.io/badge/Version-0.2.2-14A372?style=flat-square" alt="Version 0.2.2">
+    <img src="https://img.shields.io/badge/Version-0.2.3-14A372?style=flat-square" alt="Version 0.2.3">
     <img src="https://img.shields.io/badge/License-MITNC--1.0-E11D48?style=flat-square" alt="MITNC-1.0">
     <img src="https://img.shields.io/badge/Local--First-100%25%20%E6%9C%AC%E5%9C%B0%E5%AD%98%E5%82%A8-6366F1?style=flat-square" alt="Local-First">
   </p>
@@ -41,6 +41,12 @@
 </details>
 
 ---
+
+## 订阅额度（v0.2.3）
+
+群成员、私聊列表和 @ 候选中的 Codex 与 Antigravity 订阅成员可在头像外显示额度双环。外圈表示 5 小时剩余量，内圈表示每周剩余量。低于 20% 的圈变红，耗尽时显示红色虚线。悬停可查看百分比与服务商提供的重置时间。
+
+启动后自动查询，每 5 分钟刷新。同一账号共享额度，Antigravity 按当前模型选择额度池。API 账号及没有有效额度数据的成员不显示双环。
 
 ## 交付验收（v0.2.2）
 

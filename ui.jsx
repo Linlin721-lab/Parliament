@@ -1,3 +1,4 @@
+import { avatarQuota } from "./quota.mjs";
 import { localPath, isHandoff } from "./path-text.mjs";
 import {
   parseOrder,
@@ -78,6 +79,29 @@ const initials = (p) =>
   Array.from(p?.name || "?")
     .slice(0, 1)
     .join("");
+function MemberAvatar({p,accounts,room,override,...props}) {
+  const account = accounts.find(a=>a.id===p?.account);
+  const avatar = <Avatar p={p} {...props} />;
+  if (!account || !["codex","antigravity"].includes(account.provider)) return avatar;
+  const model = tuning(account,override,room?.overrides?.[p.id],p,account).model;
+  const q = avatarQuota(account,model);
+  if(!q) return avatar;
+  const size = props.size || 38;
+  const r = size/2;
+  return <span className="quotaAvatar" title={q.title} aria-label={p.name+" "+q.title}>
+    {avatar}
+    <svg aria-hidden="true" width={size+12} height={size+12}>
+      {q.windows.map((w,i) => {
+        if(!w) return null;
+        const circle = {cx:r+6,cy:r+6,r:r+(i?2:4.8),pathLength:100};
+        return <g key={i} className={w.low?"quotaLow":i?"quotaInner":"quotaOuter"}>
+          <circle {...circle} opacity={w.value===0?0.88:0.22} strokeDasharray={w.value===0?"2 2":undefined}/>
+          {w.value>0 && <circle {...circle} strokeDasharray={[w.value,100-w.value].join(" ")} />}
+        </g>;
+      })}
+    </svg>
+  </span>;
+}
 function Avatar({
   p,
   size = 38,
@@ -1078,7 +1102,7 @@ function App() {
         onClick={() => profile(p)}
         onContextMenu={(e) => memberMenu(e, p, inCurrentRoom)}
       >
-        <Avatar p={p} size={34} />
+        <MemberAvatar p={p} size={34} accounts={accounts} room={inCurrentRoom ? room : null} />
         <div className="grow cut">
           <div className="cut">
             <b>{p.name}</b>{" "}
@@ -1267,7 +1291,7 @@ function App() {
                 onClick={() => go(r.id)}
                 onContextMenu={(e) => roomMenu(e, r)}
               >
-                <Avatar
+                <MemberAvatar accounts={accounts} room={r}
                   p={r.dm ? who(r.members[0]) : r}
                   group={!r.dm}
                   size={42}
@@ -2976,7 +3000,7 @@ function Chat({
                   select(p);
                 }}
               >
-                <Avatar p={p} size={25} />
+                <MemberAvatar p={p} size={25} accounts={accounts} room={room} override={overrides[p.id]} />
                 {p.name}
                 <small>{p.handle}</small>
               </button>

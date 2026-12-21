@@ -137,7 +137,7 @@ async function handle(e, action, p = {}) {
   if (action === "dataPath") return dir;
   if (action === "appInfo") {
     return {
-      version: pkg.version || "0.2.2",
+      version: pkg.version || "0.2.3",
       productName: pkg.productName || "Parliament",
       electron: process.versions.electron || "",
       node: process.versions.node || "",
@@ -578,6 +578,10 @@ else {
     await win.loadFile(home);
     if (!test) {
       void core.refreshModels();
+      void core.refreshQuotas();
+      const quotaTimer = setInterval(() => void core.refreshQuotas(), 5*60_000);
+      quotaTimer.unref();
+      app.once("before-quit", () => clearInterval(quotaTimer));
       void core.call("syncPricing", { applyAccounts: false, backfillCalls: true }).catch(() => {});
     }
   });

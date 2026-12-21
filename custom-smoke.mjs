@@ -108,7 +108,7 @@ try {
     "Bearer fixture-key",
     model,
   ]);
-  assert.equal((await p.evaluate(()=>desk.call("appInfo"))).version,"0.2.2");
+  assert.equal((await p.evaluate(()=>desk.call("appInfo"))).version,"0.2.3");
   await p.keyboard.press("Escape");
   await p.locator(".bubble").filter({hasText:"已收到本地测试"}).first().waitFor();
   await p.locator('[title*="/verify"]').first().evaluate(b=>b.click());

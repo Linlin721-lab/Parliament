@@ -1,7 +1,7 @@
 {
   "name": "parliament-preview",
   "productName": "Parliament Preview",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "license": "LicenseRef-MITNC-1.0",
   "private": true,
   "main": "main.mjs",
@@ -27,6 +27,7 @@
       "providers.mjs",
       "cam.mjs",
       "agy.mjs",
+      "quota.mjs",
       "tuning.mjs",
       "orders.mjs",
       "handoff.mjs",

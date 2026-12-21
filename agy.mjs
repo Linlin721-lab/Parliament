@@ -1,3 +1,4 @@
+import { agyPools } from "./quota.mjs";
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, realpathSync } from "node:fs";
 import path from "node:path";
@@ -342,6 +343,7 @@ export async function agy(
                 .join(" / "),
           )
           .join(" · "),
+      pools: agyPools(groups),
       limits: null,
     };
   }
