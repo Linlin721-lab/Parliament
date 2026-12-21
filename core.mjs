@@ -22,13 +22,19 @@ const pick = (o, keys) =>
       .map((k) => [k, o[k]]),
   );
 const bounded = (n, max, d) => Math.max(1, Math.min(Math.floor(+n) || d, max));
+const parseSeconds = (n) => {
+  if (n === "" || n === null || n === undefined) return 0;
+  const v = Math.floor(Number(n));
+  if (!Number.isFinite(v) || v <= 0) return 0;
+  return Math.max(10, Math.min(v, 7200));
+};
 const roomDefaults = {
   mode: "点名模式",
   members: [],
   roots: [],
   rounds: 3,
   calls: 6,
-  seconds: 180,
+  seconds: 0,
   chain: true,
 };
 const knownActions = new Set([
@@ -652,6 +658,12 @@ export function createCore({
     emit();
   }
 
+  function touch(j) {
+    if (!j || !j.idleMs || !jobs.has(j)) return;
+    clearTimeout(j.timer);
+    j.timer = setTimeout(() => end(j, "达到无进展时限"), j.idleMs);
+    j.timer.unref();
+  }
   function start(r, msg, override, taskId, share) {
     if (r.mode === "静默模式") return;
     let ids = override || msg.mentions.filter((id) => id !== "me");
@@ -678,6 +690,7 @@ export function createCore({
       used: 0,
       rounds: bounded(r.rounds, 30, 3),
       limit: bounded(r.calls, 100, 6),
+      idleMs: parseSeconds(r.seconds) * 1000,
       serial: r.budget > 0 || ["会议模式", "辩论模式"].includes(r.mode),
       spent: 0,
     };
@@ -695,10 +708,7 @@ export function createCore({
       }, 60000);
       j.pulse.unref();
     }
-    j.timer = setTimeout(
-      () => end(j, "达到时限"),
-      bounded(r.seconds, 3600, 180) * 1000,
-    );
+    touch(j);
     schedule(j, ids, 1, msg.id);
     finish(j);
     pump();
@@ -719,6 +729,7 @@ export function createCore({
       if (i < 0) break;
       const [x] = queue.splice(i, 1);
       running.set(x.id, x);
+      touch(x.j);
       x.ctrl = new AbortController();
       execute(x)
         .catch(() => {
@@ -1009,6 +1020,7 @@ export function createCore({
         signal: ctrl.signal,
         onDelta: (s) => {
           if (!ctrl.signal.aborted) {
+            touch(j);
             x.draft += s;
             x.status = "正在生成";
             emit("stream");
@@ -1016,12 +1028,14 @@ export function createCore({
         },
         onStatus: (s) => {
           if (!ctrl.signal.aborted) {
+            touch(j);
             x.status = s;
             emit();
           }
         },
         onStep: (step) => {
           if (!ctrl.signal.aborted) {
+            touch(j);
             recordStep(x, step);
             emit("stream");
           }
@@ -1047,6 +1061,7 @@ export function createCore({
         sessionId: result.sessionId || undefined,
       });
       if (ctrl.signal.aborted || !jobs.has(j)) return;
+      touch(j);
       j.spent += cost || 0;
       const overBudget = r.budget > 0 && (cost === null || j.spent >= r.budget);
       if (overBudget) {
@@ -1649,7 +1664,7 @@ export function createCore({
           "不能更改私聊对象，请新建群聊",
         );
       if (!data.members.includes(data.leader)) data.leader = "";
-      data.seconds = bounded(data.seconds, 3600, 180);
+      data.seconds = parseSeconds(data.seconds);
       data.calls = bounded(data.calls, 100, 6);
       data.rounds = bounded(data.rounds, 30, 3);
       assert(
@@ -1835,6 +1850,44 @@ export function createCore({
   if (action === "bindRoot") {
     const dirPath = validateWorkspaceRoot(p.path);
     return addRoomRoot(roomId, dirPath);
+  }
+  if (action === "unbindRoot") {
+    return removeRoomRoot(roomId, p.path);
+  }
+  if (action === "clearRoom") {
+    stop(roomId);
+    for (const m of all("message", roomId)) {
+      for (const f of m.attachments || [])
+        db.prepare("DELETE FROM blobs WHERE id=?").run(f.id);
+    }
+    db.prepare("DELETE FROM records WHERE kind='message' AND room=?").run(
+      roomId,
+    );
+    patch("room", roomId, { read: now(), memo: null });
+    log(roomId, "已清空聊天记录");
+    emit();
+    return;
+  }
+  if (action === "removeRoom") {
+    stop(roomId);
+    for (const taskId of [...scheduled.keys()]) {
+      if (get("task", taskId)?.roomId === roomId) scheduled.delete(taskId);
+    }
+    for (const m of all("message", roomId)) {
+      for (const f of m.attachments || [])
+        db.prepare("DELETE FROM blobs WHERE id=?").run(f.id);
+    }
+    db.prepare(
+      "DELETE FROM records WHERE room=? AND kind IN ('message','task','log')",
+    ).run(roomId);
+    db.prepare("DELETE FROM file_changes WHERE room=?").run(roomId);
+    db.prepare("DELETE FROM records WHERE kind='room' AND id=?").run(roomId);
+    let next = all("room")[0];
+    if (!next)
+      next = put("room", { ...roomDefaults, id: uid(), name: "议会大厅" });
+    arm();
+    emit();
+    return { nextRoomId: next.id };
   }
   if (action === "read") {
         patch("room", roomId, { read: now() });
@@ -2044,6 +2097,20 @@ export function createCore({
             attachments: [],
             mentions: [],
           });
+        } else if (action === "deleteMessage") {
+          if (r.memo?.project?.id === id || r.memo?.brief?.id === id)
+            setMemo(r, null);
+          for (const j of [...jobs])
+            if (j.r === roomId && (!j.taskId || j.root === id))
+              end(j, "已停止");
+          for (const t of all("task", roomId))
+            if (t.source === id && t.state === "已定时")
+              saveTask(r, { ...t, state: "已取消", runAt: null }, "我");
+          for (const f of msg.attachments || [])
+            db.prepare("DELETE FROM blobs WHERE id=?").run(f.id);
+          db.prepare("DELETE FROM records WHERE kind='message' AND id=?").run(
+            id,
+          );
         } else if (action === "flag")
           patch("message", id, pick(p, "star pinned reaction"));
         else throw Error("未知操作");

@@ -10,6 +10,7 @@ import {
   nativeImage,
   safeStorage,
   clipboard,
+  shell,
 } from "electron";
 import path from "node:path";
 import fs from "node:fs";
@@ -203,6 +204,26 @@ async function handle(e, action, p = {}) {
     ).filePaths[0];
   if (action === "copy") {
     clipboard.writeText(p.text);
+    return;
+  }
+  if (action === "openPath") {
+    const target = typeof p.path === "string" ? path.resolve(p.path) : "";
+    if (!/^[A-Z]:\\/i.test(target) || !fs.existsSync(target))
+      throw Error("目录或文件不存在");
+    const st = fs.lstatSync(target);
+    if (st.isSymbolicLink()) throw Error("不允许直接打开符号链接");
+    if (st.isDirectory()) {
+      const err = await shell.openPath(target);
+      if (err) throw Error("无法打开文件夹");
+    } else {
+      shell.showItemInFolder(target);
+    }
+    return;
+  }
+  if (action === "openExternal") {
+    const url = String(p.url || "").trim();
+    if (!/^https?:\/\//i.test(url)) throw Error("仅支持打开 HTTP/HTTPS 链接");
+    await shell.openExternal(url);
     return;
   }
   if (action === "auto") {
@@ -449,6 +470,28 @@ else {
     });
     win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     win.webContents.on("will-navigate", (e) => e.preventDefault());
+    win.webContents.on("context-menu", (_, params) => {
+      const items = [];
+      if (params.isEditable) {
+        items.push(
+          { label: "撤销", role: "undo", enabled: params.editFlags.canUndo },
+          { label: "重做", role: "redo", enabled: params.editFlags.canRedo },
+          { type: "separator" },
+          { label: "剪切", role: "cut", enabled: params.editFlags.canCut },
+          { label: "复制", role: "copy", enabled: params.editFlags.canCopy },
+          { label: "粘贴", role: "paste", enabled: params.editFlags.canPaste },
+          { type: "separator" },
+          {
+            label: "全选",
+            role: "selectAll",
+            enabled: params.editFlags.canSelectAll,
+          },
+        );
+      } else if (params.selectionText?.trim()) {
+        items.push({ label: "复制选中文字", role: "copy" });
+      }
+      if (items.length) Menu.buildFromTemplate(items).popup({ window: win });
+    });
     win.webContents.session.setPermissionRequestHandler((_, __, cb) =>
       cb(false),
     );

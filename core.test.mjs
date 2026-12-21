@@ -883,3 +883,46 @@ test("用户聊天指令直接绑定/查看/解绑工作区，支持边绑定边
   await assert.rejects(() => send("/bind C:\\Windows"), /不允许分享/);
   await assert.rejects(() => send("/bind " + path.resolve(".cache")), /不允许分享/);
 });
+
+test("单条彻底删除、清空聊天记录、删除会话（兜底重建）与精确解绑工作区", async (t) => {
+  const { call, state, roomId, send, idle } = await team(t);
+  const fs = await import("node:fs");
+  const base = mkdtempSync(path.resolve("测试解绑-"));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  await call("bindRoot", { roomId, path: base });
+  assert.deepEqual((await state(roomId)).rooms[0].roots, [base]);
+  await call("unbindRoot", { roomId, path: base });
+  assert.deepEqual((await state(roomId)).rooms[0].roots, []);
+  await call("send", {
+    roomId,
+    text: "带附件消息",
+    attachments: [{ name: "a.txt", body: "data:text/plain;base64,aGk=" }],
+  });
+  await idle();
+  const s1 = await state(roomId);
+  const msg = s1.messages[0];
+  assert.ok(await call("blob", { id: msg.attachments[0].id }));
+  await call("deleteMessage", { roomId, id: msg.id });
+  assert.equal((await state(roomId)).messages.length, 0);
+  assert.equal(await call("blob", { id: msg.attachments[0].id }), undefined);
+  await send("保留前消息");
+  await idle();
+  await call("clearRoom", { roomId });
+  assert.equal((await state(roomId)).messages.length, 0);
+  const res = await call("removeRoom", { roomId });
+  assert.ok(res.nextRoomId && res.nextRoomId !== roomId);
+  const s2 = await state(res.nextRoomId);
+  assert.equal(s2.rooms.length, 1);
+  assert.equal(s2.rooms[0].id, res.nextRoomId);
+});
+
+test("执行时限支持不限时（0/留空）且配置后改为活跃续期不中途截断", async (t) => {
+  const { call, state, roomId, configure } = await team(t);
+  assert.equal((await state(roomId)).rooms[0].seconds, 0);
+  await configure({ seconds: 120 });
+  assert.equal((await state(roomId)).rooms[0].seconds, 120);
+  await configure({ seconds: 0 });
+  assert.equal((await state(roomId)).rooms[0].seconds, 0);
+  await configure({ seconds: "" });
+  assert.equal((await state(roomId)).rooms[0].seconds, 0);
+});

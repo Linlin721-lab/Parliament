@@ -21,6 +21,7 @@ import Accounts, { ModelField, Effort } from "./Accounts";
 import Files from "./Files";
 import Board from "./Board";
 import Usage from "./Usage";
+import { ContextMenu, CodeBlock, ImageModal } from "./ContextMenu";
 import "./style.css";
 const modes = [
   "点名模式",
@@ -57,11 +58,22 @@ const initials = (p) =>
   Array.from(p?.name || "?")
     .slice(0, 1)
     .join("");
-function Avatar({ p, size = 38, fn, group = false }) {
+function Avatar({
+  p,
+  size = 38,
+  fn,
+  onDoubleClick,
+  onContextMenu,
+  title,
+  group = false,
+}) {
   const hue = [219, 165, 28, 247, 345, 190][(p?.id?.charCodeAt(1) || 0) % 6];
   return (
     <span
       onClick={fn}
+      onDoubleClick={onDoubleClick}
+      onContextMenu={onContextMenu}
+      title={title}
       className="av"
       style={{
         width: size,
@@ -345,7 +357,7 @@ function Edit({ type, data, state, room, call, close, go, open, say }) {
                 .filter((m) => v.members.includes(m.id))
                 .map((m) => [m.id, m.name]),
             ])}
-            {field("seconds", "最长执行时间（秒）", "number")}
+            {field("seconds", "无进展超时（秒，空或 0 为不限）", "number")}
             {field("rounds", "最多轮数", "number")}
             {field("calls", "每条指令调用上限", "number")}
             {field("budget", "估算预算（元，空为不限，结算后停止）", "number")}
@@ -601,6 +613,14 @@ function Settings({ call, room, state, say }) {
           <span className="grow">
             <b>数据存储位置</b> · {folder || "读取中…"}
           </span>
+          {folder && (
+            <button
+              type="button"
+              onClick={() => call("openPath", { path: folder }).catch(() => {})}
+            >
+              打开文件夹
+            </button>
+          )}
           <button
             disabled={info?.override}
             title={
@@ -739,10 +759,20 @@ function App() {
     [filter, F] = use("全部"),
     [side, P] = use(window.innerWidth <= 1120 ? "" : "成员"),
     [dark, D] = use(localStorage.dark === "true"),
-    [revision, B] = use(0);
+    [revision, B] = use(0),
+    [ctx, setCtx] = use(null),
+    [previewImg, setPreviewImg] = use(null);
   const time = ref(),
     latest = ref(0),
-    search = ref();
+    search = ref(),
+    mentionBridge = ref(null);
+  const showMenu = (e, items) => {
+    const clean = items.filter(Boolean);
+    if (!clean.length) return;
+    e.preventDefault();
+    e.stopPropagation();
+    setCtx({ x: e.clientX, y: e.clientY, items: clean });
+  };
   const say = (t) => {
     T(t);
     clearTimeout(time.current);
@@ -822,7 +852,7 @@ function App() {
       roots: [],
       mode: "点名模式",
       calls: 6,
-      seconds: 180,
+      seconds: 0,
       rounds: 3,
       chain: true,
     });
@@ -854,7 +884,7 @@ function App() {
               ? "检测失败"
               : "未检测");
   const accessLabels = [
-    ["none", "禁止读写"],
+    ["none", "禁止"],
     ["read", "只读"],
     ["propose", "审批写"],
     ["full", "完全权限"],
@@ -863,7 +893,7 @@ function App() {
     try {
       await call("setAccess", { id: p.id, access: next });
       if (next === "full" && !room.roots?.length)
-        say("已赋予「" + p.name + "」完全权限，请在会话设置绑定共享目录");
+        say("已赋予「" + p.name + "」完全权限，可点「绑目录」或发 /bind 绑定工作区");
       else
         say(
           "已将「" +
@@ -873,9 +903,123 @@ function App() {
         );
     } catch {}
   };
-  const list = (items) =>
+  const exportRoom = async (targetRoom) => {
+    const res = await call("state", { roomId: targetRoom.id, limit: 1000000 });
+    const text = res.messages
+      .map(
+        (v) =>
+          "### " +
+          who(v.author)?.name +
+          " · " +
+          date(v.time) +
+          "\n\n" +
+          (v.display || v.text).replace(
+            /@\[([a-z0-9-]+)\]/gi,
+            (_, id) => "@" + (id === "all" ? "所有人" : who(id)?.name || id),
+          ),
+      )
+      .join("\n\n");
+    await save(label(targetRoom) + ".md", text);
+  };
+  const roomMenu = (e, r) =>
+    showMenu(e, [
+      {
+        label: r.pinned ? "取消置顶" : "置顶会话",
+        fn: () => call("room", { ...r, pinned: !r.pinned }),
+      },
+      {
+        label: r.quiet ? "取消免打扰" : "设为免打扰",
+        fn: () => call("room", { ...r, quiet: !r.quiet }),
+      },
+      r.unread > 0 && {
+        label: "标为已读",
+        fn: () => call("read", { roomId: r.id }),
+      },
+      {
+        label: r.paused ? "恢复自动交流" : "暂停自动交流",
+        fn: () => call("pause", { roomId: r.id, paused: !r.paused }),
+      },
+      { sep: true },
+      { label: "会话设置", fn: () => open("room", r) },
+      { label: "导出聊天记录", fn: () => exportRoom(r) },
+      { sep: true },
+      {
+        label: "清空聊天记录",
+        danger: true,
+        fn: async () => {
+          if (!confirm(`确定清空「${label(r)}」的全部聊天记录？成员与会话设置将保留。`))
+            return;
+          await call("clearRoom", { roomId: r.id });
+          say("已清空「" + label(r) + "」聊天记录");
+        },
+      },
+      {
+        label: "删除会话",
+        danger: true,
+        fn: async () => {
+          if (!confirm(`确定删除会话「${label(r)}」？聊天记录、任务和变更记录将一并移除。`))
+            return;
+          const res = await call("removeRoom", { roomId: r.id });
+          if (r.id === rid && res?.nextRoomId) go(res.nextRoomId);
+          say("已删除会话「" + label(r) + "」");
+        },
+      },
+    ]);
+  const memberMenu = (e, p, inCurrentRoom = false) => {
+    if (p === me)
+      return showMenu(e, [{ label: "编辑我的资料", fn: () => edit(me) }]);
+    const busyMember = active.some((x) => x.id === p.id);
+    showMenu(e, [
+      inCurrentRoom && {
+        label: `@${p.name}`,
+        fn: () => mentionBridge.current?.(p),
+      },
+      { label: "发起私聊", fn: () => dm(p) },
+      busyMember && {
+        label: "停止当前任务",
+        danger: true,
+        fn: () => call("stop", { id: p.id }),
+      },
+      { sep: true },
+      { header: "本地与文件权限" },
+      ...accessLabels.map(([k, t]) => ({
+        label: t,
+        hint: (p.access || "none") === k ? "✓" : "",
+        fn: () => changeAccess(p, k),
+      })),
+      { sep: true },
+      {
+        label: p.muted ? "解除禁言" : "禁言成员",
+        fn: () => call("member", { ...p, muted: !p.muted }),
+      },
+      {
+        label: p.disabled ? "启用成员" : "停用成员",
+        fn: () => call("member", { ...p, disabled: !p.disabled }),
+      },
+      { label: "查看资料", fn: () => profile(p) },
+      { label: "编辑资料", fn: () => edit(p) },
+      inCurrentRoom &&
+        !room.dm && {
+          label: "移出当前群",
+          danger: true,
+          fn: async () => {
+            await call("room", {
+              ...room,
+              members: room.members.filter((id) => id !== p.id),
+            });
+            say("已将「" + p.name + "」移出当前群");
+          },
+        },
+    ]);
+  };
+  const list = (items, inCurrentRoom = false) =>
     items.map((p) => (
-      <div className="person row" key={p.id} onClick={() => profile(p)}>
+      <div
+        className="person row"
+        key={p.id}
+        onClick={() => profile(p)}
+        onContextMenu={(e) => memberMenu(e, p, inCurrentRoom)}
+      >
         <Avatar p={p} size={34} />
         <div className="grow cut">
           <div className="cut">
@@ -956,6 +1100,9 @@ function App() {
       profile,
       group,
       agents,
+      showMenu,
+      onPreview: setPreviewImg,
+      mentionBridge,
     };
   const names = {
     room: data?.id ? "会话设置" : "新建群聊",
@@ -1058,6 +1205,7 @@ function App() {
                 key={r.id}
                 className={"chat row " + (r.id === rid ? "selected" : "")}
                 onClick={() => go(r.id)}
+                onContextMenu={(e) => roomMenu(e, r)}
               >
                 <Avatar
                   p={r.dm ? who(r.members[0]) : r}
@@ -1176,7 +1324,7 @@ function App() {
                   <b className="grow">群成员 · {group.length}</b>
                   <Btn n="UserRoundPlus" t="邀请成员" fn={invite} />
                 </div>
-                {list(group)}
+                {list(group, true)}
                 <button className="outline" onClick={() => edit()}>
                   ＋ 创建 AI 成员
                 </button>
@@ -1202,7 +1350,46 @@ function App() {
                   浏览文件与审批
                 </button>
                 {room.roots.map((f) => (
-                  <p key={f}>{f}</p>
+                  <div
+                    className="rootItem"
+                    key={f}
+                    title={f + "（右键更多操作）"}
+                    onContextMenu={(e) =>
+                      showMenu(e, [
+                        {
+                          label: "在资源管理器中打开",
+                          fn: () => call("openPath", { path: f }),
+                        },
+                        {
+                          label: "复制目录路径",
+                          fn: () =>
+                            call("copy", { text: f }).then(() =>
+                              say("已复制路径"),
+                            ),
+                        },
+                        { sep: true },
+                        {
+                          label: "解绑此目录",
+                          danger: true,
+                          fn: async () => {
+                            await call("unbindRoot", {
+                              roomId: rid,
+                              path: f,
+                            });
+                            say("已解绑目录");
+                          },
+                        },
+                      ])
+                    }
+                  >
+                    <span className="grow cut">{f}</span>
+                    <Btn
+                      n="FolderOpen"
+                      s={15}
+                      t="在资源管理器中打开"
+                      fn={() => call("openPath", { path: f })}
+                    />
+                  </div>
                 ))}
               </>
             ) : (
@@ -1221,7 +1408,8 @@ function App() {
               自动交流
             </div>
             <p>
-              每条指令最多 {room.calls} 次调用 · {room.rounds} 轮
+              每条指令最多 {room.calls} 次调用 · {room.rounds} 轮 ·{" "}
+              {room.seconds > 0 ? `无进展 ${room.seconds}s 超时` : "不限时"}
             </p>
             <div className="row">
               <button
@@ -1372,20 +1560,51 @@ function App() {
         </div>
       )}
       {toast && <div className="toast">{toast}</div>}
+      <ContextMenu menu={ctx} close={() => setCtx(null)} />
+      <ImageModal
+        image={previewImg}
+        close={() => setPreviewImg(null)}
+        onDownload={download}
+      />
     </div>
   );
 }
 
-function Attachment({ file, call }) {
+function Attachment({ file, call, onPreview, showMenu, say }) {
   const [body, show] = use();
   effect(() => {
     if (file.image) call("blob", { id: file.id }).then(show);
   }, [file.id]);
+  const saveFile = async () =>
+    download(file.name, body || (await call("blob", { id: file.id })));
+  const preview = async () => {
+    const src = body || (await call("blob", { id: file.id }));
+    if (src) onPreview?.({ name: file.name, src });
+  };
   return (
     <button
       style={{ maxWidth: "100%", whiteSpace: "normal", display: "block" }}
-      onClick={async () =>
-        download(file.name, body || (await call("blob", { id: file.id })))
+      title={file.image ? "点击查看大图，右键更多操作" : "点击保存，右键更多操作"}
+      onClick={(e) => {
+        e.stopPropagation();
+        if (file.image) void preview();
+        else void saveFile();
+      }}
+      onContextMenu={(e) =>
+        showMenu?.(e, [
+          file.image && { label: "查看大图", fn: () => void preview() },
+          {
+            label: file.image ? "保存图片" : "另存为…",
+            fn: () => void saveFile(),
+          },
+          {
+            label: "复制文件名",
+            fn: () =>
+              call("copy", { text: file.name }).then(() =>
+                say?.("已复制文件名"),
+              ),
+          },
+        ])
       }
     >
       {body && (
@@ -1418,6 +1637,9 @@ function Chat({
   limit,
   edit,
   invite,
+  showMenu,
+  onPreview,
+  mentionBridge,
 }) {
   const { messages, active, accounts } = state;
   const [draft, D] = use(localStorage[room.id] || ""),
@@ -1430,7 +1652,9 @@ function Chat({
     [picked, K] = use([]),
     [mode, H] = use(false),
     [emoji, E] = use(false),
-    [extra, X] = use();
+    [extra, X] = use(),
+    [showBottom, setShowBottom] = use(false),
+    [dismissedLog, setDismissedLog] = use("");
   const input = ref(),
     scroll = ref(),
     picker = ref(),
@@ -1515,6 +1739,16 @@ function Chat({
     if (p)
       insert("@" + (p.id === "all" ? "所有人" : p.handle) + " ", menu.start);
   };
+  const mentionMember = (p) => {
+    if (!p || p.id === "me" || p.deleted || !p.handle) return;
+    const token = "@" + p.handle + " ";
+    const el = input.current;
+    if (!el) return;
+    const pos = el.selectionStart ?? draft.length;
+    const prefix = pos > 0 && !/\s/.test(draft[pos - 1]) ? " " : "";
+    insert(prefix + token, pos);
+  };
+  if (mentionBridge) mentionBridge.current = mentionMember;
   const update = (el) => {
     set(el.value);
     const m = el.value.slice(0, el.selectionStart).match(/@([^\s@]*)$/);
@@ -1708,6 +1942,7 @@ function Chat({
       remarkPlugins={[gfm, math]}
       rehypePlugins={[katex, highlight]}
       components={{
+        pre: ({ children }) => <CodeBlock onCopy={copy}>{children}</CodeBlock>,
         a: ({ href, children }) =>
           href?.startsWith("#member-") ? (
             <button
@@ -1717,7 +1952,21 @@ function Chat({
               {children}
             </button>
           ) : (
-            <span className="link" onClick={() => copy(href || "")}>
+            <span
+              className="link"
+              title="点击复制链接，右键可在浏览器打开"
+              onClick={() => copy(href || "")}
+              onContextMenu={(e) => {
+                if (!href) return;
+                showMenu?.(e, [
+                  /^https?:\/\//i.test(href) && {
+                    label: "在默认浏览器中打开",
+                    fn: () => call("openExternal", { url: href }),
+                  },
+                  { label: "复制链接", fn: () => copy(href) },
+                ]);
+              }}
+            >
               {children}
             </span>
           ),
@@ -1798,20 +2047,22 @@ function Chat({
           }
         />
       </div>
-      <div
-        className="timeline scroll"
-        ref={scroll}
-        onScroll={(e) => {
-          const el = e.target;
-          atBottom.current =
-            el.scrollHeight - el.clientHeight - el.scrollTop < 70;
-        }}
-        onClick={() => {
-          X(null);
-          U(null);
-          E(false);
-        }}
-      >
+      <div className="timelineWrap">
+        <div
+          className="timeline scroll"
+          ref={scroll}
+          onScroll={(e) => {
+            const el = e.target;
+            const gap = el.scrollHeight - el.clientHeight - el.scrollTop;
+            atBottom.current = gap < 70;
+            setShowBottom(gap > 220);
+          }}
+          onClick={() => {
+            X(null);
+            U(null);
+            E(false);
+          }}
+        >
         {messages.length >= limit && (
           <button onClick={more}>加载更早消息</button>
         )}
@@ -1878,9 +2129,106 @@ function Chat({
           const p = who(v.author),
             mine = p?.id === "me",
             quote = messages.find((u) => u.id === v.reply);
+          const openMsgMenu = (e) => {
+            const sel = window.getSelection?.()?.toString().trim();
+            const fullText = pretty(v.display || v.text);
+            const canMention = p && !mine && p.id !== "system" && !p.deleted;
+            showMenu?.(e, [
+              !v.revoked &&
+                sel && {
+                  label: "复制选中内容",
+                  fn: () => copy(sel),
+                },
+              !v.revoked && {
+                label: "复制消息",
+                fn: () => copy(fullText),
+              },
+              !v.revoked && {
+                label: "引用回复",
+                fn: () => {
+                  Y(v);
+                  input.current?.focus();
+                },
+              },
+              canMention && {
+                label: `@${p.name}`,
+                fn: () => mentionMember(p),
+              },
+              mine &&
+                !v.revoked && {
+                  label: "重新编辑",
+                  fn: () => {
+                    set(fullText);
+                    requestAnimationFrame(() => input.current?.focus());
+                  },
+                },
+              !v.revoked &&
+                !v.taskId &&
+                v.author !== "system" && {
+                  label: "重新生成",
+                  fn: () => invoke("retry", { id: v.id }),
+                },
+              !v.revoked && { sep: true },
+              !v.revoked && {
+                label: v.star ? "取消收藏" : "收藏",
+                fn: () => invoke("flag", { id: v.id, star: !v.star }),
+              },
+              !v.revoked && {
+                label: v.pinned ? "取消置顶" : "置顶",
+                fn: () => invoke("flag", { id: v.id, pinned: !v.pinned }),
+              },
+              !v.revoked && {
+                label: picked.includes(v.id) ? "取消多选" : "多选",
+                fn: () =>
+                  K(
+                    picked.includes(v.id)
+                      ? picked.filter((id) => id !== v.id)
+                      : [...picked, v.id],
+                  ),
+              },
+              !v.revoked && {
+                label: "转发",
+                fn: () => open("forward", fullText),
+              },
+              !v.revoked && {
+                label: "创建任务",
+                fn: async () => {
+                  await invoke("task", { title: fullText.slice(0, 150) });
+                  open("board");
+                },
+              },
+              { sep: true },
+              !v.revoked && {
+                label: "撤回消息",
+                danger: true,
+                fn: () => invoke("revoke", { id: v.id }),
+              },
+              {
+                label: "彻底删除",
+                danger: true,
+                fn: () => {
+                  if (!confirm("确定彻底删除这条消息？（不可恢复）")) return;
+                  invoke("deleteMessage", { id: v.id });
+                },
+              },
+            ]);
+          };
           return (
-            <article key={v.id} className={mine ? "mine" : ""}>
-              <Avatar p={p} fn={() => profile(p)} />
+            <article
+              key={v.id}
+              className={mine ? "mine" : ""}
+              onContextMenu={openMsgMenu}
+            >
+              <Avatar
+                p={p}
+                fn={() => profile(p)}
+                title={
+                  p && !mine && p.id !== "system" && !p.deleted
+                    ? "点击查看资料，双击快速 @" + p.name
+                    : undefined
+                }
+                onDoubleClick={() => mentionMember(p)}
+              />
               <div className="body">
                 <div className="by">
                   <b onClick={() => profile(p)}>{p?.name}</b>{" "}
@@ -1926,7 +2274,14 @@ function Chat({
                       <Steps steps={v.steps} />
                       {render(v.display || v.text)}
                       {v.attachments?.map((f) => (
-                        <Attachment key={f.id} file={f} call={call} />
+                        <Attachment
+                          key={f.id}
+                          file={f}
+                          call={call}
+                          onPreview={onPreview}
+                          showMenu={showMenu}
+                          say={say}
+                        />
                       ))}
                     </div>
                     <div>
@@ -2053,10 +2408,44 @@ function Chat({
             </div>
           </article>
         ))}
+        </div>
+        {showBottom && (
+          <button
+            type="button"
+            className="toBottom"
+            onClick={() => {
+              if (!scroll.current) return;
+              atBottom.current = true;
+              setShowBottom(false);
+              scroll.current.scrollTo({
+                top: scroll.current.scrollHeight,
+                behavior: "smooth",
+              });
+            }}
+          >
+            <I n="ArrowDown" s={14} /> 回到底部
+          </button>
+        )}
       </div>
-      {recent && /失败|未绑定|预算|时限/.test(recent.text) && (
-        <div className="notice">{recent.text}</div>
-      )}
+      {recent &&
+        recent.id !== dismissedLog &&
+        /失败|未绑定|预算|时限|超时/.test(recent.text) && (
+          <div className="notice row">
+            <span className="grow">{recent.text}</span>
+            {/时限|超时/.test(recent.text) && room.seconds > 0 && (
+              <button
+                onClick={async () => {
+                  await call("room", { ...room, seconds: 0 });
+                  setDismissedLog(recent.id);
+                  say("已将本群设为不限时");
+                }}
+              >
+                改为不限时
+              </button>
+            )}
+            <Btn n="X" s={14} t="关闭提示" fn={() => setDismissedLog(recent.id)} />
+          </div>
+        )}
       {memo?.progress?.length > 0 && !memo.paused && (
         <details
           style={{
