@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { mkdirSync, realpathSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import {
@@ -7,8 +7,24 @@ import {
   createStderrTail,
   createDeltaCoalescer,
 } from "./proc-guard.mjs";
-const exe =
-  process.env.PARLIAMENT_AGY_PATH || "D:\\Programs\\ParliamentCLI\\agy.exe";
+export function resolveAgyExecutable(env = process.env) {
+  if (env.PARLIAMENT_AGY_PATH?.trim()) return env.PARLIAMENT_AGY_PATH.trim();
+  const candidates = [];
+  for (const dir of String(env.PATH || "")
+    .split(path.delimiter)
+    .filter(Boolean)) {
+    candidates.push(path.join(dir, "agy.exe"), path.join(dir, "agy"));
+  }
+  if (env.LOCALAPPDATA)
+    candidates.push(path.join(env.LOCALAPPDATA, "agy", "bin", "agy.exe"));
+  candidates.push("D:\\Programs\\ParliamentCLI\\agy.exe");
+  for (const c of candidates) {
+    try {
+      if (existsSync(c)) return c;
+    } catch {}
+  }
+  return "agy";
+}
 export const fullSettings = { useG1Credits: false };
 export const readOnlySettings = {
   useG1Credits: false,
@@ -214,6 +230,7 @@ export async function agy(
     ),
     AGY_CLI_DISABLE_AUTO_UPDATE: "true",
   };
+  const exe = resolveAgyExecutable(process.env);
   let sessionId = "";
   let emittedText = false;
   async function invoke(args, input) {

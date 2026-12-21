@@ -13,7 +13,6 @@ coverage/
 *.log
 *.db*
 *.sqlite*
-!analytics/official-v1.sqlite
 *.jsonl
 .env*
 auth.json
@@ -25,6 +24,5 @@ auth.json
 *.asar
 *.lnk
 *.dmp
-测试 项目-*/
-
+PROJECT_STATE.md
 /icon.ico

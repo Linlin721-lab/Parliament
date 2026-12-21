@@ -15,8 +15,9 @@ test("Antigravity 订阅限制和返回值", () => {
   );
 });
 
-import { fullSettings, parseStepEvent } from "./agy.mjs";
-test("Antigravity 完全权限配置与实时步骤解析", () => {
+import { fullSettings, parseStepEvent, resolveAgyExecutable } from "./agy.mjs";
+test("Antigravity 完全权限配置、路径探测与实时步骤解析", () => {
+  assert.equal(resolveAgyExecutable({ PARLIAMENT_AGY_PATH: "C:\\Custom\\agy.exe" }), "C:\\Custom\\agy.exe");
   assert.equal(fullSettings.useG1Credits, false);
   assert.equal(fullSettings.permissions, undefined);
   const ev = parseStepEvent({

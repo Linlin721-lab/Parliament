@@ -166,7 +166,7 @@ export function MemoryPanel({ room, members, call, say }) {
         className="memArea"
         value={text}
         onChange={(e) => setText(e.target.value)}
-        placeholder={"例如：\n- 本项目使用 Electron + React + SQLite，保持轻量单仓\n- 严禁修改 D:\\ParliamentData 真实数据\n- 所有方案必须核对真实文件路径后给出验收标准"}
+        placeholder={"例如：\n- 本项目使用 Electron + React + SQLite，保持轻量单仓\n- 严禁修改生产数据库或密钥配置文件\n- 所有方案必须核对真实文件路径后给出验收标准"}
       />
       <div className="row" style={{ marginTop: 6 }}>
         <small className="grow muted">{text.length} / 30000 字</small>

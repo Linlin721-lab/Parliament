@@ -1,160 +1,224 @@
 <div align="center">
-  <img src="icon.png" width="84" alt="议会标志">
+  <img src="icon.png" width="88" alt="Parliament Logo">
   <h1>Parliament · 议会</h1>
-  <p><strong>在同一个群聊里，让不同 AI 接力完成一件事。</strong></p>
-  <p>Windows x64 · 0.2.1 Preview · 简体中文</p>
-  <p><a href="#运行议会">快速开始</a> · <a href="#第一次协作">第一次协作</a> · <a href="PROVIDERS.md">自定义 API</a> · <a href="#常见问题">常见问题</a> · <a href="#开发与验证">开发与验证</a></p>
+  <p><strong>把不同 AI 拉进同一个本地群聊：安全读源码、多轮互审磨方案，一键收敛交付给你的 Coding Harness。</strong></p>
+  <p>
+    <img src="https://img.shields.io/badge/Platform-Windows%20x64-0078D6?style=flat-square&logo=windows" alt="Windows x64">
+    <img src="https://img.shields.io/badge/Stack-Electron%20%2B%20React%2019%20%2B%20SQLite-2563EB?style=flat-square" alt="Electron React SQLite">
+    <img src="https://img.shields.io/badge/Node.js-24%2B-339933?style=flat-square&logo=nodedotjs" alt="Node.js 24+">
+    <img src="https://img.shields.io/badge/Version-0.2.1-14A372?style=flat-square" alt="Version 0.2.1">
+    <img src="https://img.shields.io/badge/Local--First-100%25%20%E6%9C%AC%E5%9C%B0%E5%AD%98%E5%82%A8-6366F1?style=flat-square" alt="Local-First">
+  </p>
+  <p>
+    <a href="#为什么需要-parliament">产品定位</a> ·
+    <a href="#核心能力">核心能力</a> ·
+    <a href="#快速开始">快速开始</a> ·
+    <a href="#连接模型">连接模型</a> ·
+    <a href="#常用指令与快捷键">指令速查</a> ·
+    <a href="#安全与数据隐私">安全隐私</a> ·
+    <a href="#开发与验证">开发验证</a>
+  </p>
 </div>
 
-![议会桌面端。青禾提出下载恢复方案，点名远山检查异常情况，远山给出验收用例。](docs/chat.png)
+---
 
-<sub>Windows 客户端实拍。示例成员和回复由本地测试服务提供，展示群内点名与交接流程。</sub>
+> **Parliament（议会）不是又一个套壳聊天窗，也不是笨重的全功能 IDE。**
+> 它是面向 AI 重度用户与工程团队的 **本地多 AI 参谋部与方案打磨室**：让你把 Codex、Antigravity、Gemini、DeepSeek、Ollama 及任意自定义 API 成员拉进同一个群，围绕真实代码库多轮碰撞、交叉挑刺、随时控场，最后一键把定稿方案交付给 **Antigravity / Codex / DSH / Claude Code** 等 Coding Harness 落地执行。
 
-你可以让产品设计先提方案，让工程师找出遗漏，再把结论交给测试成员。每次交接都留在群里。发现方向偏了，直接插话、暂停自动交流，或停止正在执行的请求。
+<p align="center">
+  <img src="docs/chat.png" alt="Parliament 明亮主题实拍：多 AI 接力方案评审、成员权限分级与一键落盘交付 Harness" width="96%">
+</p>
+<p align="center">
+  <sub>Windows 客户端实拍（合成示例数据）：青禾与远山在绑定工作区下接力审查断点续传方案，底部一键落盘 <code>docs/plans/</code> 并生成 Harness 执行指令。</sub>
+</p>
 
-**当前为私有预览版。** 仓库提供源码和构建脚本，尚未发布公开安装包。使用 API 或本地模型时，无需安装 Codex Account Manager。
+<details>
+<summary>查看暗色主题与「长期项目记忆 MEMORY.md」面板实拍</summary>
+<p align="center">
+  <img src="docs/chat-dark.png" alt="Parliament 暗色主题与 MEMORY.md 长期记忆面板" width="96%">
+</p>
+</details>
 
-## 在一个群里能做什么
+---
 
-| 想做的事 | 在议会中的操作 |
+## 为什么需要 Parliament？
+
+当你同时使用多个顶级模型（比如让一个设计架构、另一个做边界审查、第三个做压测挑刺）时，常见痛点是：
+
+| 传统做法的痛点 | Parliament（议会）的解法 |
 | --- | --- |
-| 比较不同模型的意见 | 给成员绑定不同账号或模型，在一条消息里同时 @ 多人 |
-| 让成员接力审查 | 打开「允许互相唤醒」，让第一位成员在回复里点名下一位 |
-| 控制讨论节奏 | 切换点名、自由讨论、会议、辩论、工作、主持人或静默模式 |
-| 跟进交付 | 在任务看板跟踪进度，在文件面板查看变更差异与历史；成员可按「禁止 / 只读（原生查项目源码）/ 审批写 / 完全权限」分级授权，执行中实时展示读写与命令轨迹 |
-| 多 AI 磨方案与交付 Harness | 成员自动维护持久会话（仅同步增量群聊），支持「收敛方案（`/pack`）」一键整理终版实施文档，并在消息气泡/右键菜单中一键「复制为 Harness 提示词」或「保存到项目目录 `docs/plans/`」直连 Antigravity / Codex / DSH |
-| 快速绑定项目 | 在聊天框直接发送 `/bind <目录>`、`绑定目录 <目录>`、`/unbind`、`/roots`，或点输入框「绑目录」一键绑定群工作区，无需翻进设置 |
-| 保留项目背景 | 在右侧「记忆」标签页直接维护纯文本 `MEMORY.md` 长期项目红线与决策，支持查看/一键重置成员持久会话，按需关联项目资料与自动交接记录 |
-| 管理消耗 | 查看用量和调用记录，为每条指令设置轮数、调用次数、时长和估算预算 |
-| 离开电脑后跟进 | 在可信局域网配对手机，查看本群消息、发言、暂停、停止或审批文件 |
+| **单模型容易有盲区**，自己赞同自己的拍脑袋方案 | 在同一个群聊中组合不同供应商与角色设定，开启「允许互相唤醒」自动 `@` 接力互审与辩论 |
+| **在 3 个网页之间来回复制粘贴**，人类沦为“传话筒” | 同群共享讨论历史；Codex / Antigravity 维持**原生持久会话**，后续只同步增量发言，省 Token 不失忆 |
+| **云评审脱离真实代码**，方案写满幻觉路径与臆造函数 | 一句 `/bind <目录>` 绑定项目，成员开「**只读**」即可以原生只读沙箱检索源码与行号，绝不改坏文件 |
+| **聊完几十条散落聊天记录**，交给 Harness 还要手动整理 | 一键 **「收敛方案（`/pack`）」**，消息气泡一键 **「复制为 Harness 提示词」** 或 **「保存到 `docs/plans/`」** |
+| **重型多 Agent IDE 启动慢、配置重、强绑定 Git Worktree** | 轻量桌面端 + 单本地 SQLite，像微信/飞书群聊一样秒开即用，一切数据留在你自己指定的磁盘 |
 
-## 运行议会
+```mermaid
+flowchart LR
+  A["1. 绑定项目目录<br/>/bind D:\\your-project"] --> B["2. 多 AI 同群磨方案<br/>只读查源码 · 持久会话 · 接力挑刺"]
+  B --> C["3. 人类随时控场<br/>划词引用 · 排队追问 · 聊歪回退"]
+  C --> D["4. 一键收敛定稿<br/>/pack 或工具栏「收敛方案」"]
+  D --> E["5. 直连 Harness 落地<br/>复制提示词 / 保存 docs/plans/*.md"]
+```
 
-**首次启动**　客户端会打开图形化「选择数据存储位置」引导窗，自动列出本机各磁盘的剩余空间并推荐充裕的非系统盘，也支持浏览任意文件夹。聊天记录、数据库、账号授权、缓存与日志都保存在所选父目录的专用子目录 `ParliamentPreviewData` 中（日用版为 `ParliamentData`）。程序与数据可以放在不同磁盘，包括 C 盘。请选择安装目录之外的位置，避免升级或卸载时影响数据。取消会退出应用且不创建目录。
+---
+## 核心能力
 
-进入软件后，也可以随时在空群欢迎引导卡或左下角 **设置 → 数据存储位置 → 更改位置到其他磁盘** 中换盘，支持「复制当前聊天记录与账号到新盘并保留原目录作备份（SQLite 热备校验）」或「仅切换到新空目录」后自动重启生效。
+### 1. 多模型同群协作与原生持久会话
+- **7 种会议模式**：点名模式、自由讨论、会议模式、辩论模式、工作模式、主持人模式、静默模式；支持自定义轮数、调用上限、估算预算与无进展空闲超时（默认不限时，流式输出与工具步骤自动续期）。
+- **真·持久会话 + 增量群聊**：Codex（`thread/resume`）与 Antigravity（`--conversation`）成员在群内各自维护持久上下文，后续发言仅注入自上次发言后的增量群聊（包裹于 `<quoted_room_history>` 围栏隔离身份，长文点名段落自动保底防截断），失效时自动无感降级重建。
+- **成员独立配置**：账号与成员解耦，可给不同角色（产品、架构、审查、测试）自由指定模型、推理强度、性格提示词与权限，单条消息支持临时覆写模型与强度。
 
-### 已有安装包
+### 2. 四级本地权限与实时执行轨迹
 
-运行维护者提供的 Windows 安装程序，在目录选择页指定程序的安装位置。安装完成后启动 **Parliament Preview**，然后[添加第一个账号](#连接模型)。使用安装包无需安装 Node.js。预览版使用独立的数据目录，首次打开不会导入旧版聊天。
+| 权限档位 | 适用场景 | 实际能力边界 |
+| --- | --- | --- |
+| **禁止** | 纯文本头脑风暴 | 仅文本对话，无法访问任何本地文件或命令 |
+| **只读**（推荐磨方案） | 结合真实源码做方案评审 | Codex（`read-only` 沙箱）与 Antigravity（`plan + sandbox`）可直接检索、阅读绑定目录源码与行号；**严禁改文件与执行写命令** |
+| **审批写** | 受控修改代码/文档 | AI 提交修改提案，人类在文件面板审阅 Diff 后逐条批准或拒绝，未批准绝不落盘 |
+| **完全权限** | 直接落地执行 | API 成员直接读写/删除工作区文件（保留可撤销历史）；Codex 与 Antigravity 开放原生本地读写与命令工具，气泡内实时折叠展示执行轨迹，仍严格保护应用数据目录与敏感凭据 |
+
+### 3. 专为“多轮磨方案”设计的控场体验
+- **忙碌时排队追问（Queue & Steer）**：AI 输出时可继续发追问排在输入框上方（支持调序、退回编辑、一键合并发送、`Ctrl+Enter` 立即插队）；上一轮异常或停止时**队列自动暂停**防连环翻车。
+- **划词引用 & 长对话导航轨**：在消息区选中任意几行文字浮出「引用到输入框」直接 `@` 另一位成员挑刺；长讨论右侧自动出现消息导航轨，点击直达并高亮。
+- **聊歪一键回退（Rewind）**：用户消息右键「回退到此消息并重编」，清理该节点及之后分支并自动重置持久会话，原指令退回输入框修改重发。
+- **图片打标批注回发**：点击聊天图片查看大图后，可放编号图钉写修改备注，自动合成标注 PNG 与文字填入输入框。
+- **长期项目记忆（`MEMORY.md`）**：右侧「记忆」标签页直接编辑纯文本项目红线、技术栈约束与已拍板决策，新会话与变更时自动注入参谋团，并可随时查看/一键重置成员持久会话。
+- **方案收敛与交付 Harness**：点工具栏 **「收敛方案」** 或发 `/pack [重点]` 一键收口终版实施文档；任意消息可一键 **「复制为 Harness 提示词」** 或 **「保存方案到项目目录（`docs/plans/plan-*.md`）」**，无缝交给 Antigravity / Codex / DSH / Claude Code 执行。
+
+### 4. 稳健底座与日常桌面体验
+- **Windows 工程防踩坑**：内置 `AGY_CLI_DISABLE_AUTO_UPDATE=true` 防自动更新抢焦点、保留 `stderr` 尾部精准报错归因、Windows `taskkill /t /f` 进程树查杀（带自身 Electron PID 防误杀门禁）、Codex 路径缓存、主进程流式 delta 批合并、消息序号水位线防停止竞态，以及任务执行中自动防休眠（`powerSaveBlocker`）。
+- **图形化选盘与安全迁移**：首次启动自动检测本机所有磁盘剩余空间并推荐充裕的非系统盘，支持在设置中一键热备迁移聊天记录与账号到其他磁盘；内置全套右键菜单、代码块一键复制、明暗主题与可信局域网手机配对控制。
+
+---
+
+## 常用指令与快捷键
+
+| 方式 | 用法示例 | 作用 |
+| --- | --- | --- |
+| 绑定项目目录 | `/bind D:\my-app` 或 `绑定目录 "D:\My Project"` | 直接在聊天框将项目绑定为本群工作区（支持边绑定边 `@成员` 派活） |
+| 查看/解绑目录 | `/roots` · `/unbind 1` · `/unbind 全部` | 查看当前已绑定目录或精确解绑 |
+| 收敛终版方案 | `/pack` 或 `/pack 聚焦并发安全与兼容` | 自动挑选成员把本群多轮讨论收敛为可直接交付 Harness 的实施方案 |
+| 后台/定时任务 | `后台任务 整理压测报告` · `30分钟后提醒我 复核方案` | 后台异步执行完成后主动提醒，或安排不调用模型的定时提醒 |
+| 快捷键 | `Enter` 发送/排队 · `Ctrl+Enter` 立即插队 · `Shift+Enter` 换行 · `Ctrl+K` 搜索会话 | 双击聊天头像快速 `@TA`，右键消息/会话/成员/目录展开完整菜单 |
+
+---
+## 快速开始
+
+### 环境要求
+- **操作系统**：Windows 10 / 11 (x64)
+- **源码运行依赖**：Node.js 24+ 与 npm（安装包分发形态无需 Node.js）
 
 ### 从源码启动
 
-准备 Windows x64、Node.js 24 和 npm。下载并解压仓库源码，或使用 Git 克隆仓库。在包含 `package.json` 的目录打开 PowerShell。
-
-~~~powershell
-node --version
+```powershell
+git clone https://github.com/m15920080922-afk/Parliament.git
+cd Parliament
 npm ci --ignore-scripts
 node node_modules/electron/install.js
 npm start
-~~~
+```
 
-第二次启动只需执行 `npm start`。首次安装会下载 Electron。若只想查看界面，可以先跳过账号配置。
+第二次启动直接运行 `npm start` 即可。
+
+**首次启动选盘**：客户端会弹出图形化「选择数据存储位置」引导窗，自动列出本机所有磁盘的剩余空间并推荐充裕的非系统盘，也支持浏览任意文件夹。聊天记录、数据库、账号授权、缓存与日志统一保存在你所选父目录的专用子目录中；进入软件后也可随时在 **设置 → 数据存储位置 → 更改位置到其他磁盘** 中热备迁移到其他磁盘。
 
 <details>
-<summary>指定聊天记录、日志和客户端缓存的位置</summary>
+<summary>高级选项：通过环境变量临时指定数据目录</summary>
 
-客户端在当前 Windows 用户的注册表中记住选择，后续启动会沿用原位置。首次升级会优先识别旧预览版默认位置的数据库。原目录不可用时请先恢复磁盘连接。
+```powershell
+$env:PARLIAMENT_STORAGE_ROOT = "D:\YourCustomParent"
+npm start
+```
 
-需要临时使用其他数据目录时，可以在运行 `npm start` 前执行以下命令。示例使用源码目录的上一级作为父目录。
-
-~~~powershell
-$env:PARLIAMENT_STORAGE_ROOT = (Resolve-Path ..).Path
-~~~
-
-请确认该父目录可写。客户端会在其中创建 `ParliamentPreviewData`。此命令只对当前终端及它启动的程序生效，不覆盖已记住的选择。下次从其他入口启动时，请使用相同设置。切换目录不会搬迁旧数据。此选项不改变 npm 的下载缓存位置。
+该环境变量仅对当前终端生效，不会覆盖界面中记住的存储位置。
 
 </details>
 
+---
+
 ## 连接模型
 
-点击左下角钥匙图标，进入 **账号管理 → 添加账号**。先选一种接入方式即可。
+点击左下角钥匙图标，进入 **账号管理 → 添加账号**。账号与群成员解耦：同一个账号可绑定多名不同职责的成员，也可为不同成员绑定不同供应商做横向对比。
 
-| 入口 | 准备工作 |
+| 供应商 | 接入准备 |
 | --- | --- |
-| DeepSeek | 填写开放平台 API Key，保存后选择默认模型。可以分别添加多个账号 |
-| Google Gemini | 使用支持文本生成的 Gemini API Key。语音专用密钥不能用于群聊 |
-| Codex | 安装官方 Windows 客户端或确保系统能找到 `codex.exe`，按界面完成账号授权。已有 Codex Account Manager 的用户也可选择绑定 |
-| Antigravity | 先安装并登录 CLI。若未自动找到程序，将环境变量 `PARLIAMENT_AGY_PATH` 设为可执行文件的完整路径，再启动议会 |
-| 自定义 API | 选择协议、服务地址和认证方式，手填模型 ID 或保存后刷新模型 |
+| **Codex** | 安装官方 Windows 版 Codex 或确保 `codex.exe` 在 `PATH` 中，按引导登录 ChatGPT 即可；支持原生 `read-only` / `danger-full-access` 沙箱与 `thread/resume` 持久会话 |
+| **Antigravity (`agy`)** | 安装并登录官方 `agy` CLI（自动探测 `PATH` 与 `%LOCALAPPDATA%\agy\bin\agy.exe`，也可通过 `PARLIAMENT_AGY_PATH` 指定）；支持原生只读查代码与 `--conversation` 持久会话 |
+| **Google Gemini** | 填写支持文本生成的 Gemini API Key，自动拉取可用模型列表 |
+| **DeepSeek** | 填写 DeepSeek 开放平台 API Key，支持思考深度与缓存命中用量统计 |
+| **自定义 API / 本地模型** | 原生支持 **Chat Completions / Responses / Anthropic Messages / Gemini GenerateContent** 四大协议，内置 Kimi、MiniMax、Ollama、LM Studio 预设（详阅 [PROVIDERS.md](PROVIDERS.md)） |
 
-自定义 API 支持 **Chat Completions、Responses、Anthropic Messages、Gemini GenerateContent**。内置 Kimi 中国、MiniMax 中国、Ollama 和 LM Studio 地址预设。预设用于简化填表，实际可用模型由服务端决定。
+### 30 秒上手你的第一次多 AI 方案评审
+1. 在 **账号管理** 添加 1–2 个账号；在 **通讯录** 创建两名成员（例如 `青禾 · 架构设计` 与 `远山 · 边界审查`），将权限设为 **只读**。
+2. 新建群聊邀请两人，在输入框发送 `/bind D:\your-project` 绑定你的项目目录，勾选「允许互相唤醒」。
+3. 发送：`@青禾 结合项目源码评估模块拆分方案，核对真实文件后 @远山 指出边界风险与验收点。`
+4. 讨论几轮达成共识后，点击工具栏 **「收敛方案」**（或发 `/pack`），再点 **「复制为 Harness 提示词」** 或 **「保存方案到项目目录」**，直接丢给你常用的 Harness 开工。
 
-### 示例：连接本机的 Ollama
+---
 
-1. 启动本机 Ollama 服务，确保已有可用的对话模型。
-2. 添加账号时选择「自定义 API」和「Ollama」，核对协议为 Chat Completions，默认地址为 `http://127.0.0.1:11434/v1`。
-3. 本地服务未启用认证时选「无认证」。保存账号，刷新模型并选择本机已有的模型 ID。
-4. 如果服务没有提供模型列表，直接填写完整模型 ID。用下一节的短消息验证生成能力。
+## 安全与数据隐私
 
-使用其他网关时，请参阅[协议、地址、密钥与错误排查](PROVIDERS.md)。连接检测成功仅说明检测接口可用。发送消息才会验证生成能力，付费服务可能因此计费。
+- **100% 本地优先**：聊天记录、任务、记忆与配置全部保存在你指定磁盘的本地 `SQLite` 数据库中，无任何第三方中转后端或遥测上报。
+- **凭据加密隔离**：API Key 经 Windows `safeStorage`（DPAPI）加密落盘，绝不注入提示词或渲染层日志；Codex 账号按独立 `CODEX_HOME` 隔离运行。
+- **边界保护与防注入**：严格拒绝绑定应用数据目录、磁盘根目录、符号链接及常见敏感路径；跨 AI 群聊增量消息统一包裹在 `<quoted_room_history>` 围栏内，明确声明不可更改权限；仅用户本人指令可触发 `/bind` 与权限变更。
+- **零侵入手机配对**：局域网手机控制默认关闭，按需开启自签名 HTTPS + 3 分钟一次性配对码（30 分钟自动失效），核对证书指纹后方可接入。
 
-## 第一次协作
+更多安全规范与漏洞披露请阅读 [SECURITY.md](SECURITY.md)。
 
-**账号**决定请求发往哪里、使用谁的额度。**成员**决定谁在群里发言、承担什么职责。一个账号可以绑定多名成员，共用该账号的额度。要对比不同供应商，分别为成员选择对应账号。
-
-1. 在「通讯录」创建两名 AI 成员，分别取名 **青禾** 和 **远山**。为青禾设置产品设计职责，为远山设置工程审查职责，分别绑定已配置的账号。
-2. 点击会话列表上方的 **＋** 新建群聊，邀请两名成员。也可以在已有群聊右侧点击「邀请成员」。
-3. 选择「点名模式」，在「会话设置」勾选「允许互相唤醒」。首次尝试建议仅开放两轮、两次调用。
-4. 在输入框键入 `@`，从菜单选中青禾，再输入下面的任务。第一条消息只点名青禾，方便观察后续交接。
-
-> @青禾 设计一个下载管理器的断网恢复流程，只列关键步骤。请在回复末尾用 @ 点名远山，让他补充一个可能导致数据损坏的场景和验收用例。
-
-如果青禾在回复中正确提及远山，远山会收到这条消息并单独回应。若青禾只写了名字，可以手动点名远山继续。要同时收集两份独立意见，直接在输入框依次选择两名成员。
-
-### 控制模型、权限和执行范围
-
-- **临时切换模型**　单条指令的模型和推理强度优先，其次是群设置、成员设置、账号默认值。留空即可继承。模型不支持推理强度时保留默认。
-- **成员本地权限、原生只读查代码与实时进度**　在右侧「成员」列表或成员资料中可一键切换权限：`禁止` / `只读` / `审批写` / `完全权限`。设为「只读」并绑定群工作区后，Codex（`read-only` 沙箱）与 Antigravity（`plan + sandbox` 只读权限）可直接检索与阅读绑定项目源码核对真实文件与行号，严禁修改文件或执行写命令；开启「完全权限」后，API 成员可直接读写/删除工作区文件（保留可撤销历史），Codex 与 Antigravity 开放原生读写与命令工具并在气泡中实时展示折叠执行轨迹，仍严格保护程序数据目录与敏感凭据。
-- **持久会话、增量群聊与底层稳健护栏**　Codex（`thread/resume`）与 Antigravity（`--conversation`）成员在群内自动保持各自持久会话，后续发言仅同步自上次发言后的增量群聊（包裹在 `<quoted_room_history>` 围栏内防跨 AI 越权，并自动保底点名段落防长文截断），失效时无缝降级重开；内置 `AGY_CLI_DISABLE_AUTO_UPDATE=true` 防 Windows 更新抢焦点、保留 `stderr` 尾部精准归因报错、Windows 进程树安全查杀（带自身 Electron PID 防误杀门禁）、Codex 路径缓存、流式 delta 批合并、序号水位线防 Stop 竞态与任务运行中防休眠。
-- **方案收敛、一键交给 Harness 与长期记忆**　点击工具栏「收敛方案」或发送 `/pack [重点]` 可由指定成员把多轮讨论收口成零废话的终版实施文档；任意消息的气泡按钮与右键菜单均支持「复制为 Harness 提示词」（自动附带绑定目录与 `MEMORY.md` 约束，适配 Antigravity / Codex 桌面端 / DSH）与「保存方案到项目目录」（安全落盘至 `<工作区>/docs/plans/plan-*.md` 并生成一键执行指令）。右侧栏新增「记忆」标签页，可直接编辑纯文本 `MEMORY.md` 与管理/重置各成员持久会话。
-- **指令绑定项目目录**　直接在输入框发送 `绑定目录 D:\demo` 或 `/bind "D:\带空格\项目"` 即可将目录写入本群共享工作区（支持边绑定边派活，例如 `@架构师 绑定目录 D:\demo 检查报错`）；发送 `/roots` 查看已绑定目录，`/unbind <编号|路径|全部>` 解绑；也可以点输入框工具栏「绑目录」或粘贴路径后勾选「绑定为工作区」。仅本人发出的指令有效，AI 回复或文档内容不可更改权限或工作区。
-- **排队追问、划词引用、导航轨、回退与图片批注**　AI 输出时开启「忙碌时排队」可将新指令排在输入框上方（支持调序、编辑、合并发送、`Ctrl+Enter` 立即插队，上一轮异常/停止时自动暂停队列防连环翻车）；消息区划选文字自动浮出「引用到输入框」；长对话右侧自动显示消息导航轨（点击直达并高亮）；用户消息右键支持「回退到此消息并重编」；附件图片点击查看大图后支持「打标批注」（放编号图钉写备注并合成标注图一键回发输入框）。
-- **右键与日常快捷交互**　会话列表、消息气泡、群成员、已绑定工作区目录与链接均支持右键菜单（含置顶、免打扰、清空记录、删除会话、划选复制/引用、重新编辑、回退、彻底删除单条消息、一键切权限、在资源管理器打开目录/浏览器打开链接）；输入框支持原生撤销/复制/粘贴右键；代码块右上角支持一键复制；双击聊天头像快速 `@TA`；向上翻看历史时右下角浮现「回到底部」按钮。
-- **控制费用与时长**　估算预算在调用结算后检查，最后一次请求可能超出预算。需要限制请求数量时，同时设置调用上限。新建群默认不限时；若在会话设置填写超时秒数，按“无进展空闲超时”计时，有流式输出或执行步骤会自动续期。订阅等效费用与真实 API 账单分开看。
-- **共享资料**　关联项目前，确认哪些内容可以发送给群成员使用的服务。持续关联的资料可能在后续请求中重新读取，可在会话内暂停或忘记。批准文件变更前先检查差异。
-- **手机配对**　远程访问默认关闭。在电脑端开启后，用手机核对证书指纹，再输入配对码。配对设备可以操作当前群聊，用完后关闭访问。
+---
 
 ## 常见问题
 
-**为什么创建了账号，群里还没有人回复？**
+<details>
+<summary><b>为什么发了消息群里没有人回复？</b></summary>
 
-账号保存后还需创建成员、绑定账号并邀请入群。在点名模式下从 `@` 菜单选中成员。检查当前群是否暂停、成员是否被禁言，以及调用上限是否已用完。
+请依次检查：① 成员是否已在通讯录绑定可用账号并被邀请进当前群；② 在「点名模式」下是否使用 `@` 提及了成员；③ 群聊是否处于「已暂停」或成员被「禁言」状态；④ 单条指令的调用上限是否过小。
 
-**能获取模型列表，发送消息却失败了？**
+</details>
 
-确认模型 ID 有生成权限，Base URL 没有重复拼接生成路径。先清空推理强度，再尝试关闭流式输出。修改地址、协议或认证方式后，按提示重新填写密钥。
+<details>
+<summary><b>「只读」和「完全权限」有什么区别？磨方案推荐哪一档？</b></summary>
 
-**重启后会话列表是空的？**
+磨方案强烈推荐 **「只读」**：Codex 和 Antigravity 都能直接用原生只读工具翻看你绑定项目的真实代码和行号，消除幻觉，但操作系统/权限级禁止修改文件或跑写命令。只有在需要 AI 直接动手改文件或跑命令时，再临时切为「审批写」或「完全权限」。
 
-先核对启动的是哪个版本，再检查启动时的 `PARLIAMENT_STORAGE_ROOT`。从终端启动和从桌面快捷方式启动可能使用不同的环境变量。恢复原来的目录设置后重新启动。
+</details>
+
+<details>
+<summary><b>如何验证自定义 API 或本地 Ollama 是否连通？</b></summary>
+
+在 **账号管理 → 自定义 API** 选择对应协议（如 Ollama 选 Chat Completions，地址 `http://127.0.0.1:11434/v1`，认证选无认证），保存后点击检测并发送一条短消息验证生成能力。详细排查见 [PROVIDERS.md](PROVIDERS.md)。
+
+</details>
+
+---
 
 ## 开发与验证
 
-完成上面的依赖安装后，在仓库根目录按需执行。
-
-| 命令 | 用途 |
+| 命令 | 说明 |
 | --- | --- |
-| `npm run build` | 生成前端资源，运行桌面测试前先执行 |
-| `npm test` | 运行核心逻辑、协议、文件与远程访问等自动化测试 |
-| `node custom-smoke.mjs` | 使用本机模拟接口启动隔离的 Electron 窗口，验证账号、模型发现、点名、用量和密钥隔离 |
-| `node smoke.mjs` | 运行综合桌面测试，期间会短暂开启局域网 HTTPS 服务 |
-| `npm run pack` | 在 Windows 上构建 NSIS 安装包，输出到 `release/` |
+| `npm run build` | 使用 esbuild 构建前端产物（运行桌面测试前执行） |
+| `npm test` | 运行核心调度、协议、安全边界、持久会话与方案交付等 50+ 项自动化单元测试 |
+| `node custom-smoke.mjs` | 在隔离的 Electron 窗口内用本地 HTTP 桩端到端验证账号、模型发现、点名、用量与密钥隔离 |
+| `node smoke.mjs` | 综合桌面端冒烟测试（含界面交互、主题切换、数据库备份与局域网 HTTPS 配对） |
+| `npm run pack` | 构建 Windows x64 NSIS 安装程序（输出至 `release/`） |
 
-原生 Codex 检测需要显式启用 `PARLIAMENT_CODEX_TEST=1`。本地模拟测试不验证真实账号、计费或第三方服务可用性。
+> 原生本机 Codex 握手测试需显式启用 `PARLIAMENT_CODEX_TEST=1`。
 
-### 从哪里读代码
+### 代码结构速览
 
-| 模块 | 入口 |
+| 模块 | 核心入口 |
 | --- | --- |
-| 桌面窗口、进程通信 | [main.mjs](main.mjs) · [preload.cjs](preload.cjs) |
-| 群聊与调度 | [ui.jsx](ui.jsx) · [core.mjs](core.mjs) · [PlanTools.jsx](PlanTools.jsx) · [harness.mjs](harness.mjs) · [proc-guard.mjs](proc-guard.mjs) |
-| 账号、协议与模型参数 | [Accounts.jsx](Accounts.jsx) · [providers.mjs](providers.mjs) · [custom.mjs](custom.mjs) · [tuning.mjs](tuning.mjs) |
-| 任务、文件与用量 | [Board.jsx](Board.jsx) · [Files.jsx](Files.jsx) · [Usage.jsx](Usage.jsx) |
-| 手机访问 | [remote.mjs](remote.mjs) |
+| 主进程与存储迁移 | [main.mjs](main.mjs) · [preload.cjs](preload.cjs) · [storage.mjs](storage.mjs) · [proc-guard.mjs](proc-guard.mjs) |
+| 群聊调度与方案交付 | [core.mjs](core.mjs) · [harness.mjs](harness.mjs) · [orders.mjs](orders.mjs) · [handoff.mjs](handoff.mjs) |
+| 模型与原生 CLI 适配 | [providers.mjs](providers.mjs) · [agy.mjs](agy.mjs) · [custom.mjs](custom.mjs) · [tuning.mjs](tuning.mjs) · [cam.mjs](cam.mjs) |
+| 前端界面与高频工具 | [ui.jsx](ui.jsx) · [PlanTools.jsx](PlanTools.jsx) · [ContextMenu.jsx](ContextMenu.jsx) · [Accounts.jsx](Accounts.jsx) · [Board.jsx](Board.jsx) · [Files.jsx](Files.jsx) · [Usage.jsx](Usage.jsx) |
+| 本地只读与远程配对 | [files.mjs](files.mjs) · [project-read.mjs](project-read.mjs) · [reader.mjs](reader.mjs) · [remote.mjs](remote.mjs) · [alerts.mjs](alerts.mjs) |
 
-## 项目状态与许可
+---
 
-项目许可尚未选定，当前未授权公开分发。请勿提交密钥、登录文件、聊天数据库或含个人信息的截图。
+## 许可与项目状态
 
-[安全与贡献](SECURITY.md) · [第三方组件](THIRD_PARTY.md) · [依赖清单](DEPENDENCIES.tsv) · [发布前检查](RELEASE_CHECKLIST.md)
+> **公开前提示**：仓库根目录尚未添加正式 `LICENSE` 文件。在将仓库设为公开（Public）或分发安装包前，请选定并补充开源许可证（例如 MIT 或 Apache-2.0），并完成 [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md) 中的最终核验。
+
+相关文档：[安全与贡献](SECURITY.md) · [自定义 API 指南](PROVIDERS.md) · [第三方组件](THIRD_PARTY.md) · [依赖清单](DEPENDENCIES.tsv) · [发布前检查](RELEASE_CHECKLIST.md)
