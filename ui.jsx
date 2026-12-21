@@ -1,5 +1,5 @@
 import { localPath, isHandoff } from "./path-text.mjs";
-import { parseOrder } from "./orders.mjs";
+import { parseOrder, parseRootCommand } from "./orders.mjs";
 import { tuning } from "./tuning.mjs";
 import React, {
   useState as use,
@@ -1529,19 +1529,28 @@ function Chat({
         .split(/[\s，。！？、]+/)
         .some((t) => ["@所有人", "@" + p.handle, "@" + p.name].includes(t)),
   );
-  const order = room.mode === "静默模式" ? null : parseOrder(draft);
+  const rootCmd = parseRootCommand(draft);
+  const order =
+    room.mode === "静默模式" || rootCmd ? null : parseOrder(draft);
   const [plain, plainSet] = use(""),
     [info, infoSet] = use(null);
   const [remember, setRemember] = use(true);
+  const [bindOnSend, setBindOnSend] = use(false);
   const memo = room.memo;
   const memoNames = [memo?.project?.name, memo?.brief?.name]
     .filter(Boolean)
     .join(" · ");
-  const candidate = localPath(draft);
+  const candidate = rootCmd ? "" : localPath(draft);
   const sharePath =
     room.mode !== "静默模式" && !order?.delay && candidate !== plain
       ? candidate
       : "";
+  const alreadyBound =
+    !!info?.folder &&
+    info?.key === candidate &&
+    (room.roots || []).some(
+      (u) => u.toLowerCase() === (info.file || "").toLowerCase(),
+    );
   const canRemember =
     (sharePath && (info?.key !== candidate || info.folder || info.handoff)) ||
     files.some((f) => f.shared && isHandoff(f.name, f.text));
@@ -1586,6 +1595,7 @@ function Chat({
         reply: reply?.id,
         attachments: files,
         sharePath,
+        bindRoot: !!sharePath && !!info?.folder && bindOnSend && !alreadyBound,
         remember: !!canRemember && remember,
         skipMemo: (!!candidate && !sharePath) || (!!canRemember && !remember),
         overrides: Object.fromEntries(
@@ -1595,6 +1605,7 @@ function Chat({
       override({});
       plainSet("");
       setRemember(true);
+      setBindOnSend(false);
     } catch {
       return;
     } finally {
@@ -2184,11 +2195,41 @@ function Chat({
                       (info.handoff ? " · 交接书 " + info.handoff : "")
                   : "AI 只读 · " + candidate}
             </small>
+            {sharePath && info?.key === candidate && info.folder && !info.error && (
+              alreadyBound ? (
+                <small style={{ color: "var(--blue)" }}>已绑定工作区 ✓</small>
+              ) : (
+                <button
+                  onClick={async () => {
+                    try {
+                      await invoke("bindRoot", { path: info.file });
+                      say("已绑定工作区 · " + info.file);
+                    } catch {}
+                  }}
+                >
+                  绑定为工作区
+                </button>
+              )
+            )}
             <button onClick={() => plainSet(sharePath ? candidate : "")}>
               {sharePath ? "只发文字" : "允许读取"}
             </button>
           </div>
         )}
+        {sharePath &&
+          info?.key === candidate &&
+          info.folder &&
+          !info.error &&
+          !alreadyBound && (
+            <label className="row" style={{ fontSize: 12 }}>
+              <input
+                type="checkbox"
+                checked={bindOnSend}
+                onChange={(e) => setBindOnSend(e.target.checked)}
+              />
+              发送时同时绑定为本群共享工作区（支持 AI 按权限读写）
+            </label>
+          )}
         {!!canRemember && (
           <label className="row" style={{ fontSize: 12 }}>
             <input
@@ -2279,6 +2320,24 @@ function Chat({
             fn={() => insert("后台任务 ")}
           />
           <Btn
+            n="FolderPlus"
+            t="绑定项目目录 · 也可在输入框发送 /bind <路径> 或 绑定目录 <路径>"
+            fn={async () => {
+              const f = await call("folder");
+              if (!f) return;
+              try {
+                const res = await invoke("bindRoot", { path: f });
+                say(
+                  res.added
+                    ? "已绑定工作区 · " + res.path
+                    : "该目录已在工作区中 · " + res.path,
+                );
+              } catch {}
+            }}
+          >
+            绑目录
+          </Btn>
+          <Btn
             n="FileText"
             t="让 AI 读文件 · 选择本地文件并预览正文"
             fn={readLocal}
@@ -2308,7 +2367,7 @@ function Chat({
         </div>
         <textarea
           ref={input}
-          placeholder={"发送消息、粘贴项目路径或输入 @ 提及成员"}
+          placeholder={"发送消息、粘贴路径、输入 /bind 绑定目录或 @ 提及成员"}
           value={draft}
           onChange={(e) => update(e.target)}
           onKeyDown={key}
@@ -2328,16 +2387,31 @@ function Chat({
         <div className="row">
           <span className="grow" />
           <small>
-            {order
-              ? order.reminder
-                ? "定时提醒 · 不调用模型"
-                : order.delay
-                  ? "定时执行 · 到点调用模型"
-                  : "后台任务 · 结束后汇报"
-              : "Enter 发送 · Shift + Enter 换行"}
+            {rootCmd
+              ? rootCmd.action === "list"
+                ? "工作区指令 · 查看已绑定目录"
+                : rootCmd.action === "unbind"
+                  ? "工作区指令 · 解绑共享目录"
+                  : "工作区指令 · 绑定共享目录" +
+                    (rootCmd.rest ? "并执行后续任务" : "（不消耗模型调用）")
+              : order
+                ? order.reminder
+                  ? "定时提醒 · 不调用模型"
+                  : order.delay
+                    ? "定时执行 · 到点调用模型"
+                    : "后台任务 · 结束后汇报"
+                : "Enter 发送 · Shift + Enter 换行"}
           </small>
           <Btn n="SendHorizontal" cls="primary" fn={send}>
-            {order?.delay ? "安排" : order ? "执行" : "发送"}
+            {rootCmd
+              ? rootCmd.action === "bind"
+                ? "绑定"
+                : "执行"
+              : order?.delay
+                ? "安排"
+                : order
+                  ? "执行"
+                  : "发送"}
           </Btn>
         </div>
       </div>

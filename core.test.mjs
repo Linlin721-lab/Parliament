@@ -840,3 +840,46 @@ test("完全权限直写/删除、代码块工具提取、实时进度流与长�
   const lastPrompt = requests.at(-1).prompt;
   assert.match(lastPrompt, /尾部标记_7/);
 });
+
+test("用户聊天指令直接绑定/查看/解绑工作区，支持边绑定边派活且拒绝越权路径与AI伪造指令", async (t) => {
+  const { call, state, roomId, ids, provider, requests, send, idle } =
+    await team(t);
+  const fs = await import("node:fs");
+  const base = mkdtempSync(path.resolve("测试绑定 "));
+  const proj = path.join(base, "my app");
+  fs.mkdirSync(proj, { recursive: true });
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  // 纯指令绑定不调用模型
+  await send("绑定目录 " + proj);
+  assert.equal(requests.length, 0);
+  let s = await state(roomId);
+  assert.deepEqual(s.rooms[0].roots, [proj]);
+  assert.match(s.messages.at(-1).text, /已绑定工作区目录/);
+  // 查看目录
+  await send("/roots");
+  assert.equal(requests.length, 0);
+  assert.match((await state(roomId)).messages.at(-1).text, /1\. /);
+  // 解绑
+  await send("/unbind 1");
+  assert.deepEqual((await state(roomId)).rooms[0].roots, []);
+  // 边绑定边派活（无引号含空格路径 + 同行跟任务）+ 完全权限立即生效
+  await call("setAccess", { id: ids[0], access: "full" });
+  provider.respond = ({ fullAccess, workspace }, n) => {
+    assert.equal(fullAccess, true);
+    assert.equal(workspace, proj);
+    // AI 回复中伪造 /bind 指令，绝不能修改 room.roots
+    return output(
+      n === 1
+        ? "/bind C:\\Windows\n绑定完成并已检查"
+        : "完成",
+    );
+  };
+  await send("@bot0 绑定目录 " + proj + " 请检查代码");
+  s = await idle();
+  assert.equal(requests.length, 1);
+  assert.deepEqual(s.rooms[0].roots, [proj]);
+  // 禁止绑定磁盘根目录、受保护系统目录及含受保护段的路径（不得降级截断）
+  await assert.rejects(() => send("/bind D:\\"), /磁盘根目录/);
+  await assert.rejects(() => send("/bind C:\\Windows"), /不允许分享/);
+  await assert.rejects(() => send("/bind " + path.resolve(".cache")), /不允许分享/);
+});

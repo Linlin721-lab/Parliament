@@ -1,7 +1,7 @@
 import { scope, entry, appendJournal, target } from "./handoff.mjs";
 import { localPath, isHandoff } from "./path-text.mjs";
-import { preparePath, projectRead } from "./project-read.mjs";
-import { parseOrder } from "./orders.mjs";
+import { preparePath, projectRead, checked } from "./project-read.mjs";
+import { parseOrder, parseRootCommand } from "./orders.mjs";
 import { tuning } from "./tuning.mjs";
 import { normalizeCustom } from "./custom.mjs";
 import { DatabaseSync } from "node:sqlite";
@@ -1751,7 +1751,92 @@ export function createCore({
         }
         return;
       }
-      if (action === "read") {
+  function validateWorkspaceRoot(candidate) {
+    const { file, stat } = checked(candidate, dir);
+    assert(stat.isDirectory(), "请选择已存在的本地文件夹");
+    assert(
+      path.parse(file).root !== file,
+      "不能直接绑定整个磁盘根目录，请选择具体项目文件夹",
+    );
+    return file;
+  }
+  function resolveBindInput(rawPath, quoted) {
+    const trimmed = String(rawPath || "").trim();
+    assert(trimmed, "请提供要绑定的本地项目目录路径");
+    if (quoted) return { dirPath: validateWorkspaceRoot(trimmed), extra: "" };
+    try {
+      return { dirPath: validateWorkspaceRoot(trimmed), extra: "" };
+    } catch (firstErr) {
+      if (!/路径不存在/.test(firstErr.message)) throw firstErr;
+      const parts = trimmed.split(/\s+/);
+      for (let i = parts.length - 1; i >= 1; i--) {
+        const candidate = parts.slice(0, i).join(" ");
+        try {
+          return {
+            dirPath: validateWorkspaceRoot(candidate),
+            extra: parts.slice(i).join(" ").trim(),
+          };
+        } catch (err) {
+          if (!/路径不存在/.test(err.message)) throw err;
+        }
+      }
+      throw firstErr;
+    }
+  }
+  function addRoomRoot(roomId, dirPath) {
+    const room = get("room", roomId);
+    const exists = (room.roots || []).some(
+      (u) => u.toLowerCase() === dirPath.toLowerCase(),
+    );
+    const roots = exists ? room.roots : [...(room.roots || []), dirPath];
+    if (!exists) {
+      patch("room", roomId, { roots });
+      log(roomId, "已绑定共享目录 · " + dirPath);
+    }
+    emit();
+    return { added: !exists, roots, path: dirPath };
+  }
+  function removeRoomRoot(roomId, rawTarget) {
+    const room = get("room", roomId);
+    const roots = room.roots || [];
+    assert(roots.length, "当前群还没有绑定共享目录");
+    const target = String(rawTarget || "").trim();
+    let removed = [];
+    let next = roots;
+    if (/^(all|全部|\*)$/i.test(target)) {
+      removed = [...roots];
+      next = [];
+    } else if (!target && roots.length === 1) {
+      removed = [roots[0]];
+      next = [];
+    } else if (/^\d+$/.test(target)) {
+      const idx = Number(target) - 1;
+      assert(idx >= 0 && idx < roots.length, "目录编号超出范围，请先发 /roots 查看");
+      removed = [roots[idx]];
+      next = roots.filter((_, i) => i !== idx);
+    } else {
+      assert(target, "请指定要解绑的目录路径、编号或“全部”");
+      const norm = target.replaceAll("/", "\\").replace(/\\+$/, "").toLowerCase();
+      const hits = roots.filter(
+        (u) =>
+          u.toLowerCase() === norm ||
+          path.basename(u).toLowerCase() === norm,
+      );
+      assert(hits.length === 1, "未匹配到唯一的已绑定目录，请先发 /roots 查看编号");
+      removed = hits;
+      next = roots.filter((u) => u !== hits[0]);
+    }
+    stop(roomId);
+    patch("room", roomId, { roots: next });
+    log(roomId, "已解绑共享目录 · " + removed.join("、"));
+    emit();
+    return { removed, roots: next };
+  }
+  if (action === "bindRoot") {
+    const dirPath = validateWorkspaceRoot(p.path);
+    return addRoomRoot(roomId, dirPath);
+  }
+  if (action === "read") {
         patch("room", roomId, { read: now() });
       } else if (action === "send") {
         assert(p.text?.trim() || p.attachments?.length);
@@ -1759,6 +1844,58 @@ export function createCore({
           (p.text || "").length <= 30000 &&
             (!p.reply || get("message", p.reply)?.roomId === roomId),
         );
+        const rootCmd = parseRootCommand(p.text || "");
+        if (rootCmd) {
+          if (rootCmd.action === "list") {
+            const sent = message(roomId, "me", p.text || "", { reply: p.reply });
+            const list = r.roots || [];
+            message(
+              roomId,
+              "system",
+              list.length
+                ? "当前群已绑定工作区目录：\n" +
+                    list.map((u, i) => `${i + 1}. ${u}`).join("\n") +
+                    "\n\n可发送 `/bind <目录>` 继续添加，或 `/unbind <编号|全部>` 解绑。"
+                : "当前群尚未绑定工作区目录。可直接发送 `绑定目录 D:\\你的项目路径` 或 `/bind D:\\你的项目路径` 绑定。",
+              { reply: sent.id },
+            );
+            return;
+          }
+          if (rootCmd.action === "unbind") {
+            const { removed, roots } = removeRoomRoot(roomId, rootCmd.target);
+            const sent = message(roomId, "me", p.text || "", { reply: p.reply });
+            message(
+              roomId,
+              "system",
+              "已解绑工作区目录：" +
+                removed.join("、") +
+                (roots.length ? `\n剩余 ${roots.length} 个已绑定目录。` : "\n当前群已无绑定目录。"),
+              { reply: sent.id },
+            );
+            return;
+          }
+          const { dirPath, extra } = resolveBindInput(
+            rootCmd.rawPath,
+            rootCmd.quoted,
+          );
+          const { added, roots } = addRoomRoot(roomId, dirPath);
+          const sent = message(roomId, "me", p.text || "", {
+            reply: p.reply,
+            overrides: p.overrides,
+            localShared: "已绑定工作区",
+          });
+          message(
+            roomId,
+            "system",
+            (added ? "已绑定工作区目录：" : "该目录已在当前群工作区中：") +
+              dirPath +
+              `\n当前共绑定 ${roots.length} 个目录。在右侧「成员」中将成员设为只读、审批写或完全权限即可使用。`,
+            { reply: sent.id },
+          );
+          const followText = [extra, rootCmd.rest].filter(Boolean).join("\n").trim();
+          if (followText) submit(get("room", roomId), sent);
+          return;
+        }
         let share;
         if (p.sharePath) {
           assert(localPath(p.text) === p.sharePath, "请将本地路径单独放一行");
@@ -1778,6 +1915,11 @@ export function createCore({
                 JSON.stringify(r.members),
             "群成员已变更，请重新发送",
           );
+        }
+        let boundPath = "";
+        if (p.bindRoot && share?.root) {
+          boundPath = validateWorkspaceRoot(share.root);
+          addRoomRoot(roomId, boundPath);
         }
         const selected = p.attachments || [];
         assert(
@@ -1819,14 +1961,16 @@ export function createCore({
           reply: p.reply,
           attachments,
           overrides: p.overrides,
-          localShared: share
-            ? share.root
-              ? "本轮只读项目"
-              : "本轮已读文件"
-            : undefined,
+          localShared: boundPath
+            ? "已绑定工作区"
+            : share
+              ? share.root
+                ? "本轮只读项目"
+                : "本轮已读文件"
+              : undefined,
         });
         if (p.remember) remember(roomId, sent, share);
-        submit(r, sent, share);
+        submit(get("room", roomId), sent, share);
       } else if (action === "pause") {
         for (const v of p.global ? all("room") : [r])
           patch("room", v.id, { paused: p.paused });

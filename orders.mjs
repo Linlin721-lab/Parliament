@@ -1,3 +1,52 @@
+export function parseRootCommand(text) {
+  if (
+    typeof text !== "string" ||
+    text.includes("```") ||
+    text.includes("~~~")
+  )
+    return null;
+  const trimmed = text.trim();
+  const stripped = trimmed
+    .replace(/^(@(?:\[[\w-]+\]|[^\s，。！？、:：]+)\s+)+/, "")
+    .trim();
+  const hasMentions = stripped !== trimmed;
+  if (/^(?:\/roots|查看(?:已绑定)?(?:项目)?(?:目录|工作区)|已绑定(?:目录|工作区))$/i.test(stripped))
+    return { action: "list", hasMentions, rest: "" };
+  const unbind = stripped.match(
+    /^(?:\/unbind\b|(?:取消绑定|解绑)(?:项目)?(?:目录|工作区)?)[：:\s]*([\s\S]*)$/i,
+  );
+  if (unbind) {
+    const firstLine = unbind[1].split(/\r?\n/)[0].trim();
+    const quoted = firstLine.match(/^["“‘']([^"”’']+)["”’'](.*)$/);
+    const target = quoted ? quoted[1].trim() : firstLine;
+    const rest = (
+      (quoted ? quoted[2].trim() : "") +
+      "\n" +
+      unbind[1].split(/\r?\n/).slice(1).join("\n")
+    ).trim();
+    return { action: "unbind", target, hasMentions, rest };
+  }
+  const bind = stripped.match(
+    /^(?:\/bind\b|绑定(?:项目目录|项目工作区|项目|目录|工作区))[：:\s]+([\s\S]+)$/i,
+  );
+  if (!bind) return null;
+  const tail = bind[1].trim();
+  const [line0, ...moreLines] = tail.split(/\r?\n/);
+  const quoted = line0.match(/^["“‘']([a-z]:[\\/][^"”’']+)["”’']([\s\S]*)$/i);
+  if (quoted) {
+    const rest = [quoted[2].trim(), ...moreLines].filter(Boolean).join("\n").trim();
+    return { action: "bind", rawPath: quoted[1].trim(), quoted: true, hasMentions, rest };
+  }
+  const bare = line0.match(/^([a-z]:[\\/].+)$/i);
+  if (!bare) return { action: "bind", rawPath: line0.trim(), quoted: false, hasMentions, rest: moreLines.join("\n").trim() };
+  return {
+    action: "bind",
+    rawPath: bare[1].trim(),
+    quoted: false,
+    hasMentions,
+    rest: moreLines.join("\n").trim(),
+  };
+}
 export function parseOrder(text) {
   const body = text
     .trim()
