@@ -179,6 +179,7 @@ export async function agy(
     onStep,
     prompt,
     fullPrompt,
+    images = [],
     resumeSessionId = "",
     fullAccess = false,
     accessMode = "",
@@ -376,11 +377,18 @@ export async function agy(
           cwd +
           "），可直接读取与检索项目源码核对事实并输出方案；严禁修改文件、执行写命令或访问议会数据目录及密钥文件。\n"
         : "仅以文本回答，不使用内置工具。\n";
+  const validImgs = (images || []).filter((img) => img?.base64 && img?.mime);
   const buildInput = (body) =>
     JSON.stringify({
       event: "user",
       message: {
-        content: [{ type: "text", text: body }],
+        content: [
+          { type: "text", text: body },
+          ...validImgs.map((img) => ({
+            type: "image",
+            source: { type: "base64", media_type: img.mime, data: img.base64 },
+          })),
+        ],
       },
     }) + "\n";
   let rawResult;

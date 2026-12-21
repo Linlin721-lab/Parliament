@@ -32,6 +32,9 @@ import {
   remember,
 } from "./storage.mjs";
 const base = import.meta.dirname;
+const pkg = JSON.parse(
+  fs.readFileSync(path.join(base, "package.json"), "utf8"),
+);
 const test = process.argv.includes("--parliament-test");
 const setupTest = process.argv.includes("--parliament-setup-test");
 const execDir = app.isPackaged ? path.dirname(process.execPath) : "";
@@ -132,6 +135,18 @@ function show() {
 async function handle(e, action, p = {}) {
   if (e.senderFrame.url !== pathToFileURL(home).href) throw Error("来源无效");
   if (action === "dataPath") return dir;
+  if (action === "appInfo") {
+    return {
+      version: pkg.version || "0.2.2",
+      productName: pkg.productName || "Parliament",
+      electron: process.versions.electron || "",
+      node: process.versions.node || "",
+      platform: process.platform,
+      arch: process.arch,
+      packaged: app.isPackaged,
+      repoUrl: "https://github.com/m15920080922-afk/Parliament",
+    };
+  }
   if (action === "storageInfo") {
     return {
       dir,
@@ -561,6 +576,9 @@ else {
     tray.on("click", show);
     ipcMain.handle("call", handle);
     await win.loadFile(home);
-    if (!test) void core.refreshModels();
+    if (!test) {
+      void core.refreshModels();
+      void core.call("syncPricing", { applyAccounts: false, backfillCalls: true }).catch(() => {});
+    }
   });
 }

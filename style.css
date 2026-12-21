@@ -1061,3 +1061,71 @@ article.flash .bubble {
   font-size: 12.5px;
   gap: 8px;
 }
+
+.versionBox {
+  border: 1px solid var(--line);
+  background: var(--soft);
+  border-radius: 10px;
+  padding: 10px 14px;
+  margin-bottom: 14px;
+  gap: 10px;
+}
+.verBadge {
+  font-size: 12px;
+  font-weight: 600;
+  padding: 1px 8px;
+  border-radius: 99px;
+  background: var(--tint);
+  color: var(--blue);
+}
+.verifyChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--soft);
+  cursor: pointer;
+}
+.tagVis,
+.tagTxt {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 99px;
+}
+.tagVis {
+  background: color-mix(in srgb, #14a372 14%, var(--bg));
+  color: #14a372;
+}
+.tagTxt {
+  background: var(--bg);
+  color: var(--muted);
+  border: 1px solid var(--line);
+}
+.verifyImgTag {
+  padding: 3px 6px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--soft);
+  gap: 5px;
+}
+.verifyWarn {
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, #e59a24 55%, var(--line));
+  background: color-mix(in srgb, #e59a24 10%, var(--bg));
+  font-size: 12.5px;
+  gap: 8px;
+}
+.verifyOk {
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, #14a372 45%, var(--line));
+  background: color-mix(in srgb, #14a372 10%, var(--bg));
+  font-size: 12.5px;
+  gap: 8px;
+}

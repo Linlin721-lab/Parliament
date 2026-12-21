@@ -6,7 +6,7 @@
     <img src="https://img.shields.io/badge/Platform-Windows%20x64-0078D6?style=flat-square&logo=windows" alt="Windows x64">
     <img src="https://img.shields.io/badge/Stack-Electron%20%2B%20React%2019%20%2B%20SQLite-2563EB?style=flat-square" alt="Electron React SQLite">
     <img src="https://img.shields.io/badge/Node.js-24%2B-339933?style=flat-square&logo=nodedotjs" alt="Node.js 24+">
-    <img src="https://img.shields.io/badge/Version-0.2.1-14A372?style=flat-square" alt="Version 0.2.1">
+    <img src="https://img.shields.io/badge/Version-0.2.2-14A372?style=flat-square" alt="Version 0.2.2">
     <img src="https://img.shields.io/badge/License-MITNC--1.0-E11D48?style=flat-square" alt="MITNC-1.0">
     <img src="https://img.shields.io/badge/Local--First-100%25%20%E6%9C%AC%E5%9C%B0%E5%AD%98%E5%82%A8-6366F1?style=flat-square" alt="Local-First">
   </p>
@@ -41,6 +41,15 @@
 </details>
 
 ---
+
+## 交付验收（v0.2.2）
+
+在会话工具栏点击「验收交付」，可选取绑定目录 docs/plans 下最近的 plan-*.md 或最近的群消息，粘贴运行日志并添加最多四张截图。也可直接发送 /verify 加补充说明，这会立即向可用成员发起验收。指定成员时请使用有效的 @ 提及。
+
+- 默认只读。勾选自动化测试或发送 /verify --test 可要求成员生成脚本。拥有完全权限的成员可能直接执行，请先确认项目及输入可信。
+- 仅抓取第一个绑定目录的工作区变更。未跟踪文件仅列名，非 Git 项目列出近期文件。Diff 和日志会截断，未覆盖部分应标注未验证。发送前检查敏感内容，选中成员的服务商会收到证据。
+- 账号可手动设定视觉能力。混合群先由视觉成员读图，纯文本成员依据摘要复核。可复制返工指令或手动追加结论到会话 MEMORY.md。
+- 设置显示版本。启动时刷新模型并访问 DeepSeek 中文定价页与 OpenRouter 模型目录。用量金额优先采用账号单价，否则参考 DeepSeek 高峰价、OpenRouter 折算价或内置估价。历史缺价记录按同步时价格补算。订阅等效金额仅供参考。
 
 ## 为什么需要 Parliament？
 

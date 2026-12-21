@@ -3,8 +3,11 @@ import {
   parseOrder,
   parseRootCommand,
   parsePackCommand,
+  parseVerifyCommand,
   formatHarnessPrompt,
+  formatReworkPrompt,
 } from "./orders.mjs";
+import { supportsVision } from "./pricing.mjs";
 import { tuning } from "./tuning.mjs";
 import React, {
   useState as use,
@@ -33,6 +36,7 @@ import {
   MessageRail,
   MemoryPanel,
 } from "./PlanTools";
+import { VerifyModal } from "./VerifyModal";
 import "./style.css";
 const modes = [
   "点名模式",
@@ -553,11 +557,13 @@ function Steps({ steps, live = false }) {
 }
 function Settings({ call, room, state, say }) {
   const [info, setInfo] = use(null);
+  const [appInfo, setAppInfo] = use(null);
   const [moving, setMoving] = use(false);
   const [target, setTarget] = use("");
   const [mode, setMode] = use("copy");
   const [busy, setBusy] = use(false);
   effect(() => {
+    call("appInfo").then(setAppInfo).catch(() => {});
     call("storageInfo")
       .then((v) => {
         setInfo(v);
@@ -620,6 +626,32 @@ function Settings({ call, room, state, say }) {
   };
   return (
     <>
+      {appInfo && (
+        <div className="versionBox row wrap">
+          <div className="grow">
+            <div className="row" style={{ gap: 8 }}>
+              <b>{appInfo.productName}</b>
+              <span className="verBadge">v{appInfo.version}</span>
+              <small className="muted">
+                {appInfo.packaged ? "安装版" : "源码运行"}
+              </small>
+            </div>
+            <small className="muted">
+              Electron {appInfo.electron} · Node {appInfo.node} · {appInfo.platform} {appInfo.arch}
+            </small>
+          </div>
+          <button
+            type="button"
+            onClick={() =>
+              call("openExternal", {
+                url: appInfo.repoUrl + "/releases",
+              }).catch(() => {})
+            }
+          >
+            查看 Releases
+          </button>
+        </div>
+      )}
       <h3>桌面端</h3>
       <label>
         <input
@@ -782,7 +814,11 @@ function App() {
     [dark, D] = use(localStorage.dark === "true"),
     [revision, B] = use(0),
     [ctx, setCtx] = use(null),
-    [previewImg, setPreviewImg] = use(null);
+    [previewImg, setPreviewImg] = use(null),
+    [appVer, setAppVer] = use("");
+  effect(() => {
+    desk.call("appInfo").then((v) => v?.version && setAppVer(v.version)).catch(() => {});
+  }, []);
   const time = ref(),
     latest = ref(0),
     search = ref(),
@@ -1139,6 +1175,7 @@ function App() {
     files: "共享文件",
     logs: "执行日志",
     forward: "转发至",
+    verify: "Harness 交付独立验收",
   };
   const nav = [
     ["MessagesSquare", "消息", null],
@@ -1260,7 +1297,7 @@ function App() {
         </div>
         <div className="row brand">
           <img width="20" src="../icon.png" />
-          议会 <small>Parliament</small>
+          议会 <small>Parliament{appVer ? " v" + appVer : ""}</small>
         </div>
       </aside>
       <main>
@@ -1565,6 +1602,8 @@ function App() {
                     )}
                   </div>
                 </>
+              ) : type === "verify" ? (
+                <VerifyModal {...props} />
               ) : type === "forward" ? (
                 rooms.map((r) => (
                   <button
@@ -1822,6 +1861,18 @@ function Chat({
       say("已复制为 Harness 提示词，可直接粘贴给 Antigravity / Codex / DSH"),
     );
   };
+  const copyReworkPrompt = (text) => {
+    const formatted = formatReworkPrompt({ text, room });
+    call("copy", { text: formatted }).then(() =>
+      say("已复制为返工修复指令，可直接贴回 Harness 执行"),
+    );
+  };
+  const appendToMemory = async (text) => {
+    try {
+      await invoke("appendMemory", { text });
+      say("已将该结论追加到长期项目记忆（MEMORY.md）");
+    } catch {}
+  };
   const savePlanFile = async (text) => {
     try {
       const res = await invoke("savePlan", { text, title: room.name });
@@ -1865,8 +1916,23 @@ function Chat({
   );
   const rootCmd = parseRootCommand(draft);
   const packCmd = rootCmd ? null : parsePackCommand(draft);
+  const verifyCmd = rootCmd || packCmd ? null : parseVerifyCommand(draft);
   const order =
-    room.mode === "静默模式" || rootCmd || packCmd ? null : parseOrder(draft);
+    room.mode === "静默模式" || rootCmd || packCmd || verifyCmd
+      ? null
+      : parseOrder(draft);
+  const hasDraftImages = files.some((f) => f.body?.startsWith("data:image/"));
+  const imageTargets = tagged.length
+    ? tagged
+    : group.filter((p) => p.id !== "me" && !p.deleted && !p.disabled && !p.muted);
+  const textOnlyWarning =
+    hasDraftImages &&
+    imageTargets.length > 0 &&
+    imageTargets.every((p) => {
+      const a = accounts.find((x) => x.id === p.account);
+      if (!a) return true;
+      return !supportsVision(a, tuning(a, room.overrides?.[p.id], p, a).model);
+    });
   const [plain, plainSet] = use(""),
     [info, infoSet] = use(null);
   const [remember, setRemember] = use(true);
@@ -2231,6 +2297,13 @@ function Chat({
         ))}
         <span className="grow" />
         <Btn
+          n="ShieldCheck"
+          t="对 Harness 跑完后的代码变更、测试日志与截图发起独立验收（支持 /verify）"
+          fn={() => open("verify")}
+        >
+          验收交付
+        </Btn>
+        <Btn
           n="FileCheck2"
           t="将本群讨论收敛为可直接交给 Harness（Antigravity / Codex / DSH）执行的终版方案"
           fn={(e) => {
@@ -2406,8 +2479,16 @@ function Chat({
                 fn: () => copyHarnessPrompt(fullText),
               },
               !v.revoked && {
+                label: "复制为返工指令给 Harness",
+                fn: () => copyReworkPrompt(fullText),
+              },
+              !v.revoked && {
                 label: "保存方案到项目目录",
                 fn: () => savePlanFile(fullText),
+              },
+              !v.revoked && {
+                label: "追加结论到 MEMORY.md",
+                fn: () => appendToMemory(fullText),
               },
               !v.revoked && { sep: true },
               !v.revoked && {
@@ -2593,9 +2674,23 @@ function Chat({
                             }
                           />
                           <Btn
+                            t="复制为返工指令给 Harness"
+                            n="Wrench"
+                            fn={() =>
+                              copyReworkPrompt(pretty(v.display || v.text))
+                            }
+                          />
+                          <Btn
                             t="保存方案到项目目录（docs/plans）"
                             n="FileDown"
                             fn={() => savePlanFile(pretty(v.display || v.text))}
+                          />
+                          <Btn
+                            t="追加该结论到本群 MEMORY.md"
+                            n="BookmarkPlus"
+                            fn={() =>
+                              appendToMemory(pretty(v.display || v.text))
+                            }
                           />
                         </>
                       )}
@@ -2971,6 +3066,14 @@ function Chat({
             {memo?.auto === false ? "" : "，交付时自动追加交接记录"}
           </label>
         )}
+        {textOnlyWarning && (
+          <div className="verifyWarn row" style={{ marginBottom: 6 }}>
+            <I n="AlertTriangle" s={14} />
+            <small>
+              当前目标成员均为纯文本模型，无法直接看图；建议补充文字描述，或 @ 一位支持视觉的成员先看图转述。
+            </small>
+          </div>
+        )}
         {reading && <small>正在提取文字…</small>}
         {!!sharedSize && (
           <small
@@ -3146,7 +3249,9 @@ function Chat({
                     (rootCmd.rest ? "并执行后续任务" : "（不消耗模型调用）")
               : packCmd
                 ? "收敛终版方案 · 输出可直接交给 Harness 执行的实施文档"
-                : order
+                : verifyCmd
+                  ? "独立验收交付 · 自动采集工作区 Git 变更与最新方案基准"
+                  : order
                   ? order.reminder
                     ? "定时提醒 · 不调用模型"
                     : order.delay
@@ -3163,7 +3268,9 @@ function Chat({
                 : "执行"
               : packCmd
                 ? "收敛"
-                : order?.delay
+                : verifyCmd
+                  ? "验收"
+                  : order?.delay
                   ? "安排"
                   : order
                     ? "执行"

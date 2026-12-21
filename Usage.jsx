@@ -100,7 +100,7 @@ function trend(rows, period, metric, end) {
   return buckets.map((b) => ({ ...b, amount: sum(b.rows, metric) }));
 }
 const fields = ["input", "output", "cached", "write", "api", "sub"];
-export default function Usage({ room, state }) {
+export default function Usage({ room, state, call, say }) {
   const [filters, update] = useState({});
   const [period, interval] = useState("日");
   const [metric, choose] = useState("tokens");
@@ -108,7 +108,26 @@ export default function Usage({ room, state }) {
   const [start, from] = useState("");
   const [end, to] = useState("");
   const [page, setPage] = useState(0);
+  const [syncing, setSyncing] = useState(false);
   const calls = state.calls;
+  const pricingMeta = state.pricing;
+  const syncPrices = async (applyAccounts = false) => {
+    if (syncing || !call) return;
+    setSyncing(true);
+    try {
+      const res = await call("syncPricing", {
+        applyAccounts,
+        backfillCalls: true,
+      });
+      say?.(
+        `已同步 ${res.count} 个模型定价` +
+          (res.updatedAccounts ? `，填充 ${res.updatedAccounts} 个账号单价` : "") +
+          (res.backfilled ? `，补算 ${res.backfilled} 条历史费用` : ""),
+      );
+    } finally {
+      setSyncing(false);
+    }
+  };
   const lookup = useMemo(
     () =>
       Object.fromEntries(
@@ -214,7 +233,24 @@ export default function Usage({ room, state }) {
         >
           重置
         </button>
+        <span className="grow" />
+        <button
+          disabled={syncing}
+          title="在线拉取最新公开 API 定价并自动补算历史未估价记录"
+          onClick={() => syncPrices(true)}
+        >
+          {syncing ? "正在同步定价…" : "同步参考定价并补算"}
+        </button>
       </div>
+      {pricingMeta && (
+        <div className="puHint" style={{ marginTop: -4, marginBottom: 6 }}>
+          定价库：{pricingMeta.source}（{pricingMeta.count} 个模型
+          {pricingMeta.updatedAt
+            ? " · " + new Date(pricingMeta.updatedAt).toLocaleString("zh-CN")
+            : ""}
+          ）
+        </div>
+      )}
       <div className="puTitle">
         调用<strong>{rows.length}</strong>
         {["tokens", "api", "sub"].map((k) => (
@@ -379,7 +415,7 @@ export default function Usage({ room, state }) {
       <p className="puHint">
         当前统计基于最近 {calls.length.toLocaleString()} 条调用（上限
         10,000）。输入含缓存读取。* 仅合计已知部分，—
-        表示无适用记录。人民币估算按账号配置的每百万 Token 单价计算。Codex 与
+        表示无适用记录。人民币估算优先使用账号单价，缺失时按模型参考价计算，历史补算采用同步时价格。Codex 与
         Antigravity 为订阅等效值，API 实际账单与订阅剩余额度均不从此处推算。
       </p>
     </div>

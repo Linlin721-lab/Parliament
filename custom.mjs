@@ -198,8 +198,8 @@ export async function customCheck(opts) {
     };
   }
 }
-function build({ protocol, stream }, model, prompt, effort) {
-  const messages = [{ role: "user", content: prompt }];
+function build({ protocol, stream }, model, prompt, effort, images = []) {
+  const validImgs = (images || []).filter((img) => img?.base64 && img?.mime);
   switch (protocol) {
     case "chat":
       return [
@@ -207,7 +207,20 @@ function build({ protocol, stream }, model, prompt, effort) {
         {
           model,
           stream,
-          messages,
+          messages: [
+            {
+              role: "user",
+              content: validImgs.length
+                ? [
+                    { type: "text", text: prompt },
+                    ...validImgs.map((img) => ({
+                      type: "image_url",
+                      image_url: { url: img.dataUrl },
+                    })),
+                  ]
+                : prompt,
+            },
+          ],
           reasoning_effort: effort,
           stream_options: stream ? { include_usage: true } : undefined,
         },
@@ -218,7 +231,20 @@ function build({ protocol, stream }, model, prompt, effort) {
         {
           model,
           stream,
-          input: prompt,
+          input: validImgs.length
+            ? [
+                {
+                  role: "user",
+                  content: [
+                    { type: "input_text", text: prompt },
+                    ...validImgs.map((img) => ({
+                      type: "input_image",
+                      image_url: img.dataUrl,
+                    })),
+                  ],
+                },
+              ]
+            : prompt,
           reasoning: effort ? { effort } : undefined,
         },
       ];
@@ -228,7 +254,24 @@ function build({ protocol, stream }, model, prompt, effort) {
         {
           model,
           stream,
-          messages,
+          messages: [
+            {
+              role: "user",
+              content: validImgs.length
+                ? [
+                    { type: "text", text: prompt },
+                    ...validImgs.map((img) => ({
+                      type: "image",
+                      source: {
+                        type: "base64",
+                        media_type: img.mime,
+                        data: img.base64,
+                      },
+                    })),
+                  ]
+                : prompt,
+            },
+          ],
           max_tokens: 8192,
           output_config: effort ? { effort } : undefined,
         },
@@ -241,7 +284,17 @@ function build({ protocol, stream }, model, prompt, effort) {
           id +
           (stream ? ":streamGenerateContent?alt=sse" : ":generateContent"),
         {
-          contents: [{ role: "user", parts: [{ text: prompt }] }],
+          contents: [
+            {
+              role: "user",
+              parts: [
+                { text: prompt },
+                ...validImgs.map((img) => ({
+                  inlineData: { mimeType: img.mime, data: img.base64 },
+                })),
+              ],
+            },
+          ],
           generationConfig: effort
             ? { thinkingConfig: { thinkingLevel: effort.toUpperCase() } }
             : undefined,
@@ -275,14 +328,14 @@ function tokens(p, u) {
   );
 }
 export async function customRun(opts) {
-  const { account, prompt, onDelta, onStatus } = opts;
+  const { account, prompt, images = [], onDelta, onStatus } = opts;
   const c = setup(opts, 1800000),
     p = c.protocol;
   const model = account.model?.trim();
   if (!model) throw Error("请先填写模型 ID");
   const response = await request(
     c,
-    ...build(c, model, prompt, account.effort || undefined),
+    ...build(c, model, prompt, account.effort || undefined, images),
   );
   onStatus?.("正在生成");
   let text = "",

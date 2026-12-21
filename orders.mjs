@@ -11,6 +11,30 @@ export function formatHarnessPrompt({ text, room, planPath = "" }) {
   ];
   return lines.filter(Boolean).join("\n");
 }
+export function formatReworkPrompt({ text, room, planPath = "" }) {
+  const roots = room?.roots || [];
+  const mem = String(room?.memoryMd || room?.project || "").trim();
+  const lines = [
+    "请根据议会独立验收反馈进行精准返工修复，并重新完成自测验收：",
+    roots.length ? "项目工作区目录：" + roots.join("；") : "",
+    planPath ? "原方案参考路径：" + planPath : "",
+    mem ? "\n## 项目硬约束（MEMORY）\n" + mem.slice(0, 3000) : "",
+    "\n## 验收发现问题与返工清单\n" + String(text || "").trim(),
+    "\n## 返工要求\n- 逐条修复上述缺陷，不改动无关模块；\n- 修复后给出实际运行的测试/验收证据与修改文件列表。",
+  ];
+  return lines.filter(Boolean).join("\n");
+}
+export function parseVerifyCommand(text) {
+  if (typeof text !== "string" || text.includes("```") || text.includes("~~~"))
+    return null;
+  const trimmed = text.trim();
+  const stripped = trimmed
+    .replace(/^(@(?:\[[\w-]+\]|[^\s，。！？、:：]+)\s+)+/, "")
+    .trim();
+  const m = stripped.match(/^(?:\/verify\b|验收交付|开始验收|验收方案)[：:\s]*([\s\S]*)$/i);
+  if (!m) return null;
+  return { note: m[1].trim() };
+}
 export function parsePackCommand(text) {
   if (typeof text !== "string" || text.includes("```") || text.includes("~~~"))
     return null;

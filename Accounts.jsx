@@ -1,5 +1,6 @@
 import { tuning, catalog } from "./tuning.mjs";
-import React, { useState } from "react";
+import { lookupModelPricing, supportsVision } from "./pricing.mjs";
+import React, { useEffect, useState } from "react";
 import {
   Plus,
   Pencil,
@@ -290,12 +291,25 @@ function Quotas({ windows }) {
   );
 }
 
-export default function Accounts({ state, call }) {
+export default function Accounts({ state, call, say }) {
   const [draft, set] = useState(null),
     [busy, setBusy] = useState(false),
+    [syncing, setSyncing] = useState(false),
+    [pricingTable, setPricingTable] = useState(null),
     [deleting, remove] = useState(null),
     [copied, copy] = useState("");
   const act = (action, id) => call(action, { id }).catch(() => {});
+  useEffect(() => {
+    call("pricingInfo")
+      .then((res) => res?.table && setPricingTable(res.table))
+      .catch(() => {});
+    // Auto-refresh accounts that have no cached model list yet
+    for (const a of state.accounts) {
+      if (!a.modelsAt && !a.refreshing && !a.status) {
+        call("refreshModels", { id: a.id }).catch(() => {});
+      }
+    }
+  }, []);
   if (draft) {
     const { provider, id, hasKey } = draft,
       subscription = ["codex", "antigravity"].includes(provider);
@@ -335,6 +349,7 @@ export default function Accounts({ state, call }) {
         name: draft.name.trim(),
         model: draft.model?.trim() || "",
         effort: draft.effort || "",
+        vision: draft.vision || "auto",
         key: needsKey ? draft.key?.trim() : "",
         ...(custom
           ? {
@@ -421,7 +436,7 @@ export default function Accounts({ state, call }) {
             />
           </label>
         )}
-        <div style={{ ...grid, gridTemplateColumns: "2fr 1fr" }}>
+        <div style={{ ...grid, gridTemplateColumns: "2fr 1fr 1fr" }}>
           <label>
             默认模型
             <ModelField
@@ -439,6 +454,20 @@ export default function Accounts({ state, call }) {
               {...bind("effort")}
             />
           </label>
+          <label>
+            视觉/多模态
+            <select
+              style={{ width: "100%" }}
+              value={draft.vision || "auto"}
+              onChange={(e) => set({ ...draft, vision: e.target.value })}
+            >
+              <option value="auto">
+                自动（{supportsVision({ ...draft, vision: "auto" }, draft.model) ? "支持看图" : "纯文本"}）
+              </option>
+              <option value="yes">支持看图</option>
+              <option value="no">仅纯文本</option>
+            </select>
+          </label>
         </div>
         {custom && (
           <small className="muted">
@@ -446,9 +475,31 @@ export default function Accounts({ state, call }) {
             或从列表选择。推理强度默认不发送，仅在模型支持时指定。
           </small>
         )}
-        <strong>
-          {subscription ? "订阅等效价格" : "API 估算价格"} · 元 / 百万 Token
-        </strong>
+        <div className="row">
+          <strong className="grow">
+            {subscription ? "订阅等效价格" : "API 估算价格"} · 元 / 百万 Token
+          </strong>
+          <button
+            type="button"
+            onClick={() => {
+              const hit = lookupModelPricing(
+                draft.model || model,
+                provider,
+                pricingTable,
+              );
+              if (!hit) return say?.("未找到该模型的公开定价，可手动填写");
+              set({
+                ...draft,
+                inputPrice: hit.input,
+                outputPrice: hit.output,
+                cachePrice: hit.cache || hit.input,
+              });
+              say?.(`已填入 ${hit.source}（输入 ¥${hit.input} / 输出 ¥${hit.output}）`);
+            }}
+          >
+            填入参考价
+          </button>
+        </div>
         <div
           style={{ ...grid, gridTemplateColumns: "repeat(3,minmax(0,1fr))" }}
         >
@@ -489,6 +540,28 @@ export default function Accounts({ state, call }) {
         <span className="grow muted">
           共 {state.accounts.length} 个账号 · 同账号的成员共享额度
         </span>
+        <button
+          disabled={syncing}
+          onClick={async () => {
+            setSyncing(true);
+            try {
+              await call("refreshAllModels");
+              const res = await call("syncPricing", {
+                applyAccounts: true,
+                backfillCalls: true,
+              });
+              const info = await call("pricingInfo").catch(() => null);
+              if (info?.table) setPricingTable(info.table);
+              say?.(
+                `已刷新模型并同步参考定价（匹配 ${res.updatedAccounts} 个账号）`,
+              );
+            } finally {
+              setSyncing(false);
+            }
+          }}
+        >
+          {syncing ? "同步中…" : "拉取模型与参考定价"}
+        </button>
         <button
           disabled={busy}
           onClick={async () => {

@@ -10,7 +10,7 @@ import {
 import { spawn, execFile } from "node:child_process";
 import { createInterface } from "node:readline";
 import { promisify } from "node:util";
-import { mkdir, realpath, access } from "node:fs/promises";
+import { mkdir, realpath, access, writeFile, rm } from "node:fs/promises";
 import path from "node:path";
 import { createHash } from "node:crypto";
 
@@ -84,7 +84,7 @@ async function* events(body) {
   }
 }
 
-async function generate({ account, prompt, onDelta, signal, onStatus }) {
+async function generate({ account, prompt, images = [], onDelta, signal, onStatus }) {
   const { google, model, headers } = api(account);
   const url = google
     ? GEM + "/models/" + model + ":streamGenerateContent?alt=sse"
@@ -96,16 +96,40 @@ async function generate({ account, prompt, onDelta, signal, onStatus }) {
       : undefined;
   if (google && effort && !thinkingConfig)
     throw Error("该模型请将推理强度留空");
+  const validImgs = (images || []).filter((img) => img?.base64 && img?.mime);
   const body = google
     ? {
-        contents: [{ role: "user", parts: [{ text: prompt }] }],
+        contents: [
+          {
+            role: "user",
+            parts: [
+              { text: prompt },
+              ...validImgs.map((img) => ({
+                inlineData: { mimeType: img.mime, data: img.base64 },
+              })),
+            ],
+          },
+        ],
         generationConfig: { thinkingConfig, maxOutputTokens: 8192 },
       }
     : {
         model,
         stream: true,
         stream_options: { include_usage: true },
-        messages: [{ role: "user", content: prompt }],
+        messages: [
+          {
+            role: "user",
+            content: validImgs.length
+              ? [
+                  { type: "text", text: prompt },
+                  ...validImgs.map((img) => ({
+                    type: "image_url",
+                    image_url: { url: img.dataUrl },
+                  })),
+                ]
+              : prompt,
+          },
+        ],
         reasoning_effort: effort,
         max_tokens: 8192,
       };
@@ -397,6 +421,7 @@ async function codex(
     onStatus,
     prompt,
     fullPrompt,
+    images = [],
     resumeSessionId = "",
     onDelta,
     onStep,
@@ -411,6 +436,7 @@ async function codex(
     operation === "run" && (mode === "full" || mode === "read") && workspace
       ? workspace
       : "";
+  const tempImgs = [];
   const { child, stderrTail, cwd } = await launch(home, signal, workdir);
   const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
   const stream = lines[Symbol.asyncIterator]();
@@ -597,9 +623,20 @@ async function codex(
       threadId = start.thread.id;
     }
     const turnInput = resumed ? prompt : fullPrompt || prompt;
+
+    const inputItems = [{ type: "text", text: turnInput, text_elements: [] }];
+    for (let idx = 0; idx < (images || []).length; idx++) {
+      const img = images[idx];
+      if (!img?.base64) continue;
+      const ext = img.mime?.includes("png") ? ".png" : img.mime?.includes("webp") ? ".webp" : ".jpg";
+      const file = path.join(home, "temp", `turn-img-${crypto.randomUUID()}-${idx}${ext}`);
+      await writeFile(file, Buffer.from(img.base64, "base64"));
+      tempImgs.push(file);
+      inputItems.push({ type: "localImage", path: file });
+    }
     const turn = await rpc("turn/start", {
       threadId,
-      input: [{ type: "text", text: turnInput, text_elements: [] }],
+      input: inputItems,
       effort: account.effort || null,
     });
     turnId = turn.turn.id;
@@ -663,6 +700,8 @@ async function codex(
     coalescer.flush();
     signal.removeEventListener("abort", cancel);
     lines.close();
+    for (const f of tempImgs)
+      await rm(f, { force: true }).catch(() => {});
     if (!signal.aborted) {
       try {
         child.stdin.end();
