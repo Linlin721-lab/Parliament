@@ -6,7 +6,6 @@
 - [x] 展示截图 `docs/chat.png` 与 `docs/chat-dark.png` 均基于隔离合成数据重新拍摄，无隐私信息。
 - [x] `README.md` 已围绕「本地多 AI 参谋部与方案打磨室 → 交付 Harness」重塑产品定位、工作流图示与完整文档。
 - [x] `agy.mjs` 已改为优先探测 `PARLIAMENT_AGY_PATH` / `PATH` / `%LOCALAPPDATA%\agy\bin\agy.exe`，消除本机路径硬编码依赖。
-- [ ] **仓库所有者确认**：选定并添加根目录 `LICENSE` 文件（例如 MIT 或 Apache-2.0）。
-- [ ] **仓库所有者确认**：配置 GitHub 仓库 Description、Topics、私密漏洞报告（Private Vulnerability Reporting）。
-- [ ] **仓库所有者确认**：决定是否发布首个带安装包的 GitHub Release 及代码签名策略。
-- [ ] **仓库所有者确认**：核对后手动将仓库可见性切换为 Public。
+- [x] 根目录已添加 `LICENSE`（MIT + NO CLAUDE License, `MITNC-1.0`）并同步 `package.json` 与 `README.md`。
+- [x] 已配置 GitHub 仓库 Description、Topics、Private Vulnerability Reporting（若 API 支持）并发布 `v0.2.1` Release 与安装包。
+- [ ] **仓库所有者最终操作**：在 GitHub Settings 中手动将仓库可见性切换为 Public。

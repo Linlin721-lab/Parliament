@@ -7,6 +7,7 @@
     <img src="https://img.shields.io/badge/Stack-Electron%20%2B%20React%2019%20%2B%20SQLite-2563EB?style=flat-square" alt="Electron React SQLite">
     <img src="https://img.shields.io/badge/Node.js-24%2B-339933?style=flat-square&logo=nodedotjs" alt="Node.js 24+">
     <img src="https://img.shields.io/badge/Version-0.2.1-14A372?style=flat-square" alt="Version 0.2.1">
+    <img src="https://img.shields.io/badge/License-MITNC--1.0-E11D48?style=flat-square" alt="MITNC-1.0">
     <img src="https://img.shields.io/badge/Local--First-100%25%20%E6%9C%AC%E5%9C%B0%E5%AD%98%E5%82%A8-6366F1?style=flat-square" alt="Local-First">
   </p>
   <p>
@@ -23,7 +24,7 @@
 ---
 
 > **Parliament（议会）不是又一个套壳聊天窗，也不是笨重的全功能 IDE。**
-> 它是面向 AI 重度用户与工程团队的 **本地多 AI 参谋部与方案打磨室**：让你把 Codex、Antigravity、Gemini、DeepSeek、Ollama 及任意自定义 API 成员拉进同一个群，围绕真实代码库多轮碰撞、交叉挑刺、随时控场，最后一键把定稿方案交付给 **Antigravity / Codex / DSH / Claude Code** 等 Coding Harness 落地执行。
+> 它是面向 AI 重度用户与工程团队的 **本地多 AI 参谋部与方案打磨室**：让你把 Codex、Antigravity、Gemini、DeepSeek、Ollama 及任意自定义 API 成员拉进同一个群，围绕真实代码库多轮碰撞、交叉挑刺、随时控场，最后一键把定稿方案交付给 **Antigravity / Codex / DSH** 等 Coding Harness 落地执行。
 
 <p align="center">
   <img src="docs/chat.png" alt="Parliament 明亮主题实拍：多 AI 接力方案评审、成员权限分级与一键落盘交付 Harness" width="96%">
@@ -84,7 +85,7 @@ flowchart LR
 - **聊歪一键回退（Rewind）**：用户消息右键「回退到此消息并重编」，清理该节点及之后分支并自动重置持久会话，原指令退回输入框修改重发。
 - **图片打标批注回发**：点击聊天图片查看大图后，可放编号图钉写修改备注，自动合成标注 PNG 与文字填入输入框。
 - **长期项目记忆（`MEMORY.md`）**：右侧「记忆」标签页直接编辑纯文本项目红线、技术栈约束与已拍板决策，新会话与变更时自动注入参谋团，并可随时查看/一键重置成员持久会话。
-- **方案收敛与交付 Harness**：点工具栏 **「收敛方案」** 或发 `/pack [重点]` 一键收口终版实施文档；任意消息可一键 **「复制为 Harness 提示词」** 或 **「保存方案到项目目录（`docs/plans/plan-*.md`）」**，无缝交给 Antigravity / Codex / DSH / Claude Code 执行。
+- **方案收敛与交付 Harness**：点工具栏 **「收敛方案」** 或发 `/pack [重点]` 一键收口终版实施文档；任意消息可一键 **「复制为 Harness 提示词」** 或 **「保存方案到项目目录（`docs/plans/plan-*.md`）」**，无缝交给 Antigravity / Codex / DSH 执行。
 
 ### 4. 稳健底座与日常桌面体验
 - **Windows 工程防踩坑**：内置 `AGY_CLI_DISABLE_AUTO_UPDATE=true` 防自动更新抢焦点、保留 `stderr` 尾部精准报错归因、Windows `taskkill /t /f` 进程树查杀（带自身 Electron PID 防误杀门禁）、Codex 路径缓存、主进程流式 delta 批合并、消息序号水位线防停止竞态，以及任务执行中自动防休眠（`powerSaveBlocker`）。
@@ -105,11 +106,14 @@ flowchart LR
 ---
 ## 快速开始
 
-### 环境要求
-- **操作系统**：Windows 10 / 11 (x64)
-- **源码运行依赖**：Node.js 24+ 与 npm（安装包分发形态无需 Node.js）
+### 方式一：直接下载安装包（推荐）
+前往 [GitHub Releases](https://github.com/m15920080922-afk/Parliament/releases/latest) 下载 Windows x64 安装程序（`.exe`），无需安装 Node.js。
 
-### 从源码启动
+> 注：当前安装包未进行商业代码签名，首次运行时 Windows SmartScreen 可能提示「Windows 已保护你的电脑」，核对 Release 页提供的 SHA-256 后点击 **更多信息 → 仍要运行** 即可。
+
+### 方式二：从源码启动
+- **操作系统**：Windows 10 / 11 (x64)
+- **源码运行依赖**：Node.js 24+ 与 npm
 
 ```powershell
 git clone https://github.com/m15920080922-afk/Parliament.git
@@ -217,8 +221,8 @@ npm start
 
 ---
 
-## 许可与项目状态
+## 许可协议
 
-> **公开前提示**：仓库根目录尚未添加正式 `LICENSE` 文件。在将仓库设为公开（Public）或分发安装包前，请选定并补充开源许可证（例如 MIT 或 Apache-2.0），并完成 [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md) 中的最终核验。
+本项目采用 **[MIT + NO CLAUDE License (MITNC-1.0)](LICENSE)**（`SPDX-License-Identifier: LicenseRef-MITNC-1.0`）：在标准 MIT 宽松许可基础上，明确保留针对 Anthropic 及其关联实体、爬虫、模型与训练流水线的全部权利（独立第三方用户正常使用不受限制）。
 
-相关文档：[安全与贡献](SECURITY.md) · [自定义 API 指南](PROVIDERS.md) · [第三方组件](THIRD_PARTY.md) · [依赖清单](DEPENDENCIES.tsv) · [发布前检查](RELEASE_CHECKLIST.md)
+相关文档：[许可全文](LICENSE) · [安全与贡献](SECURITY.md) · [自定义 API 指南](PROVIDERS.md) · [第三方组件](THIRD_PARTY.md) · [依赖清单](DEPENDENCIES.tsv) · [发布前检查](RELEASE_CHECKLIST.md)

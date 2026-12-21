@@ -2,6 +2,7 @@
   "name": "parliament-preview",
   "productName": "Parliament Preview",
   "version": "0.2.1",
+  "license": "LicenseRef-MITNC-1.0",
   "private": true,
   "main": "main.mjs",
   "scripts": {
@@ -37,7 +38,8 @@
       "icon.png",
       "custom.mjs",
       "proc-guard.mjs",
-      "harness.mjs"
+      "harness.mjs",
+      "LICENSE"
     ],
     "win": {
       "target": "nsis",
