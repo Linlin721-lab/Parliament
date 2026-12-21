@@ -35,7 +35,9 @@
       "alerts.mjs",
       "remote.mjs",
       "icon.png",
-      "custom.mjs"
+      "custom.mjs",
+      "proc-guard.mjs",
+      "harness.mjs"
     ],
     "win": {
       "target": "nsis",
