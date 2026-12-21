@@ -11,13 +11,15 @@
     <img src="https://img.shields.io/badge/Local--First-100%25%20%E6%9C%AC%E5%9C%B0%E5%AD%98%E5%82%A8-6366F1?style=flat-square" alt="Local-First">
   </p>
   <p>
+    <a href="https://github.com/Linlin721-lab/Parliament/releases/latest"><strong>下载最新版 · Windows x64</strong></a> ·
     <a href="#为什么需要-parliament">产品定位</a> ·
     <a href="#核心能力">核心能力</a> ·
     <a href="#快速开始">快速开始</a> ·
     <a href="#连接模型">连接模型</a> ·
     <a href="#常用指令与快捷键">指令速查</a> ·
     <a href="#安全与数据隐私">安全隐私</a> ·
-    <a href="#开发与验证">开发验证</a>
+    <a href="#开发与验证">开发验证</a> ·
+    <a href="#更新记录">更新记录</a>
   </p>
 </div>
 
@@ -41,21 +43,6 @@
 </details>
 
 ---
-
-## 订阅额度（v0.2.3）
-
-群成员、私聊列表和 @ 候选中的 Codex 与 Antigravity 订阅成员可在头像外显示额度双环。外圈表示 5 小时剩余量，内圈表示每周剩余量。低于 20% 的圈变红，耗尽时显示红色虚线。悬停可查看百分比与服务商提供的重置时间。
-
-启动后自动查询，每 5 分钟刷新。同一账号共享额度，Antigravity 按当前模型选择额度池。API 账号及没有有效额度数据的成员不显示双环。
-
-## 交付验收（v0.2.2）
-
-在会话工具栏点击「验收交付」，可选取绑定目录 docs/plans 下最近的 plan-*.md 或最近的群消息，粘贴运行日志并添加最多四张截图。也可直接发送 /verify 加补充说明，这会立即向可用成员发起验收。指定成员时请使用有效的 @ 提及。
-
-- 默认只读。勾选自动化测试或发送 /verify --test 可要求成员生成脚本。拥有完全权限的成员可能直接执行，请先确认项目及输入可信。
-- 仅抓取第一个绑定目录的工作区变更。未跟踪文件仅列名，非 Git 项目列出近期文件。Diff 和日志会截断，未覆盖部分应标注未验证。发送前检查敏感内容，选中成员的服务商会收到证据。
-- 账号可手动设定视觉能力。混合群先由视觉成员读图，纯文本成员依据摘要复核。可复制返工指令或手动追加结论到会话 MEMORY.md。
-- 设置显示版本。启动时刷新模型并访问 DeepSeek 中文定价页与 OpenRouter 模型目录。用量金额优先采用账号单价，否则参考 DeepSeek 高峰价、OpenRouter 折算价或内置估价。历史缺价记录按同步时价格补算。订阅等效金额仅供参考。
 
 ## 为什么需要 Parliament？
 
@@ -106,23 +93,28 @@ flowchart LR
 - **Windows 工程防踩坑**：内置 `AGY_CLI_DISABLE_AUTO_UPDATE=true` 防自动更新抢焦点、保留 `stderr` 尾部精准报错归因、Windows `taskkill /t /f` 进程树查杀（带自身 Electron PID 防误杀门禁）、Codex 路径缓存、主进程流式 delta 批合并、消息序号水位线防停止竞态，以及任务执行中自动防休眠（`powerSaveBlocker`）。
 - **图形化选盘与安全迁移**：首次启动自动检测本机所有磁盘剩余空间并推荐充裕的非系统盘，支持在设置中一键热备迁移聊天记录与账号到其他磁盘；内置全套右键菜单、代码块一键复制、明暗主题与可信局域网手机配对控制。
 
+### 5. 交付验收
+
+在会话工具栏点击「验收交付」，可选取绑定目录 `docs/plans/` 下最近的 `plan-*.md` 或最近的群消息，粘贴运行日志并添加最多四张截图。也可直接发送 `/verify` 加补充说明，这会立即向可用成员发起验收。指定成员时请使用有效的 @ 提及。
+
+- 默认只读。勾选自动化测试或发送 `/verify --test` 可要求成员生成脚本。拥有完全权限的成员可能直接执行，请先确认项目及输入可信。
+- 仅抓取第一个绑定目录的工作区变更。未跟踪文件仅列名，非 Git 项目列出近期文件。Diff 和日志会截断，未覆盖部分应标注未验证。发送前检查敏感内容，选中成员的服务商会收到证据。
+- 账号可手动设定视觉能力。混合群先由视觉成员读图，纯文本成员依据摘要复核。可复制返工指令或手动追加结论到会话 `MEMORY.md`。
+
+### 6. 订阅额度与用量估算
+
+群成员、私聊列表和 @ 候选中的 Codex 与 Antigravity 订阅成员可在头像外显示额度双环。外圈表示 5 小时剩余量，内圈表示每周剩余量。低于 20% 的圈变红，耗尽时显示红色虚线。悬停可查看百分比与服务商提供的重置时间。
+
+启动后自动查询，每 5 分钟刷新。同一账号共享额度，Antigravity 按当前模型选择额度池。API 账号及没有有效额度数据的成员不显示双环。
+
+在设置页可查看当前版本。启动时刷新模型并访问 DeepSeek 中文定价页与 OpenRouter 模型目录。用量金额优先采用账号单价，否则参考 DeepSeek 高峰价、OpenRouter 折算价或内置估价。历史缺价记录按同步时价格补算。订阅等效金额仅供参考。
+
 ---
 
-## 常用指令与快捷键
-
-| 方式 | 用法示例 | 作用 |
-| --- | --- | --- |
-| 绑定项目目录 | `/bind D:\my-app` 或 `绑定目录 "D:\My Project"` | 直接在聊天框将项目绑定为本群工作区（支持边绑定边 `@成员` 派活） |
-| 查看/解绑目录 | `/roots` · `/unbind 1` · `/unbind 全部` | 查看当前已绑定目录或精确解绑 |
-| 收敛终版方案 | `/pack` 或 `/pack 聚焦并发安全与兼容` | 自动挑选成员把本群多轮讨论收敛为可直接交付 Harness 的实施方案 |
-| 后台/定时任务 | `后台任务 整理压测报告` · `30分钟后提醒我 复核方案` | 后台异步执行完成后主动提醒，或安排不调用模型的定时提醒 |
-| 快捷键 | `Enter` 发送/排队 · `Ctrl+Enter` 立即插队 · `Shift+Enter` 换行 · `Ctrl+K` 搜索会话 | 双击聊天头像快速 `@TA`，右键消息/会话/成员/目录展开完整菜单 |
-
----
 ## 快速开始
 
 ### 方式一：直接下载安装包（推荐）
-前往 [GitHub Releases](https://github.com/m15920080922-afk/Parliament/releases/latest) 下载 Windows x64 安装程序（`.exe`），无需安装 Node.js。
+前往 [GitHub Releases](https://github.com/Linlin721-lab/Parliament/releases/latest) 下载 Windows x64 安装程序（`.exe`），无需安装 Node.js。
 
 > 注：当前安装包未进行商业代码签名，首次运行时 Windows SmartScreen 可能提示「Windows 已保护你的电脑」，核对 Release 页提供的 SHA-256 后点击 **更多信息 → 仍要运行** 即可。
 
@@ -131,7 +123,7 @@ flowchart LR
 - **源码运行依赖**：Node.js 24+ 与 npm
 
 ```powershell
-git clone https://github.com/m15920080922-afk/Parliament.git
+git clone https://github.com/Linlin721-lab/Parliament.git
 cd Parliament
 npm ci --ignore-scripts
 node node_modules/electron/install.js
@@ -173,6 +165,19 @@ npm start
 2. 新建群聊邀请两人，在输入框发送 `/bind D:\your-project` 绑定你的项目目录，勾选「允许互相唤醒」。
 3. 发送：`@青禾 结合项目源码评估模块拆分方案，核对真实文件后 @远山 指出边界风险与验收点。`
 4. 讨论几轮达成共识后，点击工具栏 **「收敛方案」**（或发 `/pack`），再点 **「复制为 Harness 提示词」** 或 **「保存方案到项目目录」**，直接丢给你常用的 Harness 开工。
+
+---
+
+## 常用指令与快捷键
+
+| 方式 | 用法示例 | 作用 |
+| --- | --- | --- |
+| 绑定项目目录 | `/bind D:\my-app` 或 `绑定目录 "D:\My Project"` | 直接在聊天框将项目绑定为本群工作区（支持边绑定边 `@成员` 派活） |
+| 查看/解绑目录 | `/roots` · `/unbind 1` · `/unbind 全部` | 查看当前已绑定目录或精确解绑 |
+| 收敛终版方案 | `/pack` 或 `/pack 聚焦并发安全与兼容` | 自动挑选成员把本群多轮讨论收敛为可直接交付 Harness 的实施方案 |
+| 验收交付 | `/verify` 或 `/verify 核对重试逻辑` | 对照最近方案与工作区变更发起验收。需要选取群消息或添加截图时，使用工具栏「验收交付」 |
+| 后台/定时任务 | `后台任务 整理压测报告` · `30分钟后提醒我 复核方案` | 后台异步执行完成后主动提醒，或安排不调用模型的定时提醒 |
+| 快捷键 | `Enter` 发送/排队 · `Ctrl+Enter` 立即插队 · `Shift+Enter` 换行 · `Ctrl+K` 搜索会话 | 双击聊天头像快速 `@TA`，右键消息/会话/成员/目录展开完整菜单 |
 
 ---
 
@@ -233,6 +238,16 @@ npm start
 | 模型与原生 CLI 适配 | [providers.mjs](providers.mjs) · [agy.mjs](agy.mjs) · [custom.mjs](custom.mjs) · [tuning.mjs](tuning.mjs) · [cam.mjs](cam.mjs) |
 | 前端界面与高频工具 | [ui.jsx](ui.jsx) · [PlanTools.jsx](PlanTools.jsx) · [ContextMenu.jsx](ContextMenu.jsx) · [Accounts.jsx](Accounts.jsx) · [Board.jsx](Board.jsx) · [Files.jsx](Files.jsx) · [Usage.jsx](Usage.jsx) |
 | 本地只读与远程配对 | [files.mjs](files.mjs) · [project-read.mjs](project-read.mjs) · [reader.mjs](reader.mjs) · [remote.mjs](remote.mjs) · [alerts.mjs](alerts.mjs) |
+
+---
+
+## 更新记录
+
+- [v0.2.3](https://github.com/Linlin721-lab/Parliament/releases/tag/v0.2.3) **订阅额度双环**　在成员头像上查看 5 小时和每周剩余额度，低于 20% 时变红。
+- [v0.2.2](https://github.com/Linlin721-lab/Parliament/releases/tag/v0.2.2) **交付验收**　用 `/verify` 对照方案、代码变更、日志与截图复核交付。
+- [v0.2.1](https://github.com/Linlin721-lab/Parliament/releases/tag/v0.2.1) **工作区与方案交付**　用 `/bind` 关联项目，用 `/pack` 汇总讨论并保存实施方案。
+
+[完整更新记录](CHANGELOG.md) · [所有发布版本](https://github.com/Linlin721-lab/Parliament/releases)
 
 ---
 
