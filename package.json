@@ -52,9 +52,10 @@
       "perMachine": false,
       "installerIcon": "icon.ico",
       "uninstallerIcon": "icon.ico",
-      "createDesktopShortcut": false,
-      "createStartMenuShortcut": false,
-      "runAfterFinish": false
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Parliament",
+      "runAfterFinish": true
     },
     "electronDist": "node_modules/electron/dist"
   },
